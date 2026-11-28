@@ -9,7 +9,7 @@
 // failure.
 //
 // Order (§4.4): platform-events outbox and inbox schemas, platform-audit
-// pending_audit_entries, then Billing's 000001 to 000007.
+// pending_audit_entries, then Billing's single migration 000001_initial_schema.
 package main
 
 import (

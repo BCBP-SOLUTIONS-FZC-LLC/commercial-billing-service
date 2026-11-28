@@ -56,7 +56,7 @@ type entInboundAddonRefund struct {
 	Resource    string    `json:"resource"`
 	Delta       int64     `json:"delta"`
 	Reason      string    `json:"reason"`
-	BillingRef  string    `json:"billing_ref"`
+	BillingRef  uuid.UUID `json:"billing_ref"` // uuid.UUID since Entitlements e18c0e6 (F-3)
 	PurchaseRef uuid.UUID `json:"purchase_ref"`
 }
 
@@ -196,7 +196,7 @@ func TestEntitlementsDecodesProducedAddonEvents(t *testing.T) {
 			if err := json.Unmarshal(data, &got); err != nil {
 				t.Fatalf("%s: Entitlements refund decode: %v\n%s", name, err, data)
 			}
-			checkCommon(t, name, ev, got.TenantID, got.Resource, got.Delta, got.Reason, got.BillingRef)
+			checkCommon(t, name, ev, got.TenantID, got.Resource, got.Delta, got.Reason, got.BillingRef.String())
 			if got.Delta >= 0 {
 				t.Errorf("%s: refund delta %d; Entitlements skips delta ≥ 0", name, got.Delta)
 			}

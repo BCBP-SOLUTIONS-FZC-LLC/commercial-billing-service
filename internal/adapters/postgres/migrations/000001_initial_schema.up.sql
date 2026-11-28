@@ -1,11 +1,28 @@
--- 000001_initial_schema: extensions, enums, all §4.2 tables, RLS helpers, RLS, triggers, grants (LLD §4.4)
--- Generated from docs/lld/commercial-lld-billing-service.md §4 (rev 0.31). Table and
+-- 000001_initial_schema: Billing's whole schema (LLD §4.4): extensions, enums,
+-- all §4.2 tables, RLS helpers, RLS, triggers, grants, the v_subscription_summary
+-- view, the seed price book, provider certifications and RLS on platform-audit's
+-- pending_audit_entries.
+-- Generated from docs/lld/commercial-lld-billing-service.md §4. Table and
 -- constraint SQL is copied verbatim from the LLD; change the LLD first.
+--
+-- Billing's migrations 000001 to 000012 (LLD revs 0.31 to 0.75) were
+-- consolidated into this one file before the first deployment (owner
+-- decision 29 Nov 2026, LLD rev 0.76); the resulting schema is unchanged.
+-- Comments of the form "(rev x, was 000nnn)" name where an item came from.
+--
+-- Prerequisites (MigrateSchema, §4.4): the platform-events outbox and inbox
+-- schemas and platform-audit's pending_audit_entries are applied first; the
+-- roles below come from the platform DB bootstrap.
+--
+-- New migrations start at 000002. A value added to an enum with ALTER TYPE …
+-- ADD VALUE cannot be used in the transaction that adds it, and the runner
+-- applies each file in one transaction: put such a value in its own migration.
 
 -- Roles (created by the platform DB bootstrap; grants in 000001)
 --   billing_migrator  owns the schema; used only by cmd/migrate
 --   billing_app       NOBYPASSRLS; HTTP handlers, consumers, workers once the tenant is bound
 --   billing_system    BYPASSRLS; webhook pre-resolution, cron tenant listing, reconciliation, price-book writes
+--   billing_audit_drainer NOBYPASSRLS; platform-audit drainer (policy audit_drainer_all)
 --   admin_readonly    NOBYPASSRLS; support queries
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -17,8 +34,14 @@ CREATE TYPE subscription_status  AS ENUM ('incomplete','active','past_due','canc
 CREATE TYPE subscription_origin  AS ENUM ('trial_conversion','direct_signup','operator_stub');
 CREATE TYPE iam_lifecycle        AS ENUM ('trial','active','suspended','offboarded');
 CREATE TYPE saga_kind            AS ENUM ('trial_conversion','direct_signup','operator_stub');
+-- 'reverting' (§9.3.1, rev 0.63, was 000008): B-O8 records the operator's
+-- reversal request on the saga before it calls RP-4 (confirmed → reverting).
+-- Realm Provisioner finishes a revert in the background (RP-D30), so when RP-4
+-- answers 503 or times out the saga worker keeps calling RP-4 with the same
+-- key and completes the reversal (provider cancel, refund, subscription ended)
+-- once RP answers 200.
 CREATE TYPE saga_state           AS ENUM ('payment_confirmed','rp_convert_pending','awaiting_tenant_converted',
-                                          'confirmed','failed','refund_pending','refunded','reverted');
+                                          'confirmed','reverting','failed','refund_pending','refunded','reverted');
 CREATE TYPE purchase_status      AS ENUM ('pending_payment','requires_action','confirmed','failed','expired','cancelled');
 CREATE TYPE schedule_status      AS ENUM ('scheduled','applying','applied','skipped','cancelled');
 CREATE TYPE change_status        AS ENUM ('pending_payment','scheduled','applied','blocked','failed','cancelled');
@@ -191,7 +214,7 @@ CREATE UNIQUE INDEX uq_sub_one_live   ON subscriptions (tenant_id) WHERE status 
 CREATE INDEX idx_sub_period_end       ON subscriptions (current_period_end) WHERE status IN ('active','past_due');
 CREATE INDEX idx_sub_tenant_created   ON subscriptions (tenant_id, created_at DESC);
 
--- ── §4.2.5 ── (the view is migration 000003)
+-- ── §4.2.5 ── (the view v_subscription_summary is created after the tables, below)
 CREATE TABLE subscription_items (
   item_id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id                 uuid NOT NULL,
@@ -222,7 +245,13 @@ CREATE TABLE subscription_status_history (
   cause                     text NOT NULL,   -- 'webhook:<provider type>' | 'api:<route id>' | 'operator:<route id>' | 'iam:<event type>' | 'job:<name>'
   payment_event_ref         text,            -- '<provider>:<provider_event_id>' when caused by a callback
   actor_id                  uuid NOT NULL,   -- tenant user, operator sub, or commercial-system 00000000-0000-0000-0000-0000000000c1
-  occurred_at               timestamptz NOT NULL DEFAULT now()
+  occurred_at               timestamptz NOT NULL DEFAULT now(),
+  -- B-P12 keeps the owner's cancellation reason and comment on the
+  -- status-history row of the cancellation (D-L5; rev 0.73, was 000011).
+  -- Tenant text, never card data; kept with the subscription's history.
+  cancel_request_reason     text CHECK (cancel_request_reason IN
+    ('too_expensive', 'missing_features', 'switching_vendor', 'no_longer_needed', 'other')),
+  cancel_request_comment    text CHECK (length(cancel_request_comment) <= 500)
 );
 CREATE INDEX idx_ssh_tenant ON subscription_status_history (tenant_id, occurred_at DESC);
 -- append-only: billing_app gets SELECT, INSERT only (grants below)
@@ -237,16 +266,28 @@ CREATE TABLE checkout_sessions (
   addon_purchase_id        uuid,
   requested_plan           plan_code,
   requested_interval       billing_interval,
-  requested_seats          int CHECK (requested_seats IS NULL OR requested_seats BETWEEN 1 AND 1000),
+  -- A B-P14 reactivation checkout carries the subscription's seat count, which
+  -- can be up to 100000 (subscription_items), so the bound matches it (rev 0.71,
+  -- F-13 / D-L1, was 000010). Requests still accept at most 1000 seats where
+  -- their routes say so.
+  requested_seats          int CONSTRAINT checkout_sessions_requested_seats_check
+                               CHECK (requested_seats IS NULL OR requested_seats BETWEEN 1 AND 100000),
   status                   text NOT NULL DEFAULT 'open' CHECK (status IN ('open','completed','expired')),
   requested_by             uuid NOT NULL,
   expires_at               timestamptz NOT NULL,
   created_at               timestamptz NOT NULL DEFAULT now(),
+  -- A completed payment-method setup session whose new method has been made the
+  -- provider default for the customer and subscription (B-P16; lifecycle
+  -- follow-up worker; rev 0.36, was 000006). NULL until applied. No
+  -- payment-method data is stored.
+  default_applied_at       timestamptz,
   CONSTRAINT uq_cs_provider UNIQUE (provider_session_id)
 );
 CREATE UNIQUE INDEX uq_cs_one_open ON checkout_sessions (tenant_id, purpose)
   WHERE status = 'open' AND purpose IN ('conversion','reactivation');
 CREATE INDEX idx_cs_expiry ON checkout_sessions (expires_at) WHERE status = 'open';
+CREATE INDEX idx_cs_pm_pending ON checkout_sessions (tenant_id)
+  WHERE purpose = 'payment_method_setup' AND status = 'completed' AND default_applied_at IS NULL;
 
 -- ── §4.2.8 ──
 CREATE TABLE conversion_sagas (
@@ -271,10 +312,26 @@ CREATE TABLE conversion_sagas (
   record_version           bigint NOT NULL DEFAULT 1,
   created_at               timestamptz NOT NULL DEFAULT now(),
   updated_at               timestamptz NOT NULL DEFAULT now(),
+  -- The B-O8 request a 'reverting' saga carries (§8.2, rev 0.63, was 000009),
+  -- so the saga worker can complete the reversal after B-O8 returned 503, and
+  -- a repeat after the 7-day window is not refused.
+  reversal_requested_at    timestamptz,
+  reversal_requested_by    uuid,                          -- operator sub of the B-O8 call
+  reversal_reason          text,
+  reversal_refund          boolean,
+  reversal_dispute_id      uuid,
+  -- RP-4 answered 200: never call RP-4 again for this request and never
+  -- drop it; only the Billing side (cancel, refund, final commit) is left.
+  reversal_rp_done_at      timestamptz,
   CONSTRAINT chk_saga_confirmed CHECK ((state = 'confirmed') <= (confirmed_at IS NOT NULL)),
-  CONSTRAINT chk_saga_key CHECK (kind = 'direct_signup' OR rp_idempotency_key IS NOT NULL)
+  CONSTRAINT chk_saga_key CHECK (kind = 'direct_signup' OR rp_idempotency_key IS NOT NULL),
+  CONSTRAINT chk_saga_reverting CHECK ((state = 'reverting') <=
+    (reversal_requested_at IS NOT NULL AND reversal_requested_by IS NOT NULL
+     AND reversal_reason IS NOT NULL AND reversal_refund IS NOT NULL))
 );
-CREATE INDEX idx_saga_due     ON conversion_sagas (next_attempt_at) WHERE state = 'rp_convert_pending';
+-- The saga worker's due scan covers RP-3 and RP-4 retries (rev 0.63).
+CREATE INDEX idx_saga_due     ON conversion_sagas (next_attempt_at)
+  WHERE state IN ('rp_convert_pending', 'reverting');
 CREATE INDEX idx_saga_waiting ON conversion_sagas (payment_confirmed_at)
   WHERE state IN ('payment_confirmed','rp_convert_pending','awaiting_tenant_converted');
 
@@ -390,6 +447,10 @@ CREATE TABLE quota_addon_purchases (
   event_id                 uuid,                          -- envelope id of the emitted TenantQuotaAddOnChanged
   created_at               timestamptz NOT NULL DEFAULT now(),
   updated_at               timestamptz NOT NULL DEFAULT now(),
+  -- Bought during a trial (BIL-ADD-1 (b), BIL-ADD-5; rev 0.75, HLD v0.69 P-5,
+  -- was 000012): counts toward the trial cap and is in the monthly trial-cost
+  -- report and the quarterly review.
+  trial_purchase           boolean NOT NULL DEFAULT false,
   CONSTRAINT uq_qap_key UNIQUE (tenant_id, idempotency_key),
   CONSTRAINT chk_qap_confirmed CHECK ((status = 'confirmed') = (confirmed_at IS NOT NULL))
 );
@@ -584,6 +645,10 @@ CREATE TABLE reconciliation_runs (
   created_at     timestamptz NOT NULL DEFAULT now(),
   started_at     timestamptz,
   finished_at    timestamptz,
+  -- B-O5 keeps the operator's mandatory reason on the run (C-5; rev 0.73, was
+  -- 000011); it is also in the run's commercial.cross_tenant_job.ran audit
+  -- entry. Nullable, as when it was added in rev 0.73.
+  reason         text CHECK (length(reason) BETWEEN 10 AND 1000),
   CHECK (window_end > window_start AND window_end - window_start <= interval '35 days')
 );
 CREATE UNIQUE INDEX uq_rr_one_running ON reconciliation_runs (provider) WHERE status IN ('queued','running');
@@ -599,6 +664,20 @@ CREATE TABLE reconciliation_findings (
   auto_repaired  boolean NOT NULL DEFAULT false,
   repair_note    text,
   PRIMARY KEY (run_id, finding_id)
+);
+
+-- ── §4.2.25 ── (rev 0.75, HLD v0.69 P-5, was 000012)
+-- A platform_operator's raised trial add-on cap for one tenant (B-O18). No row
+-- means the default cap (1 pack, USD 50). Deleted when the conversion is
+-- confirmed (§7.1 TenantConverted).
+CREATE TABLE trial_addon_caps (
+  tenant_id         uuid PRIMARY KEY,
+  max_packs         int    NOT NULL CHECK (max_packs BETWEEN 1 AND 10),
+  max_amount_minor  bigint NOT NULL CHECK (max_amount_minor BETWEEN 1 AND 200000),   -- USD minor units (P-5e)
+  reason            text   NOT NULL CHECK (length(reason) BETWEEN 10 AND 1000),
+  set_by            uuid   NOT NULL,                  -- operator sub
+  set_at            timestamptz NOT NULL DEFAULT now(),
+  record_version    bigint NOT NULL DEFAULT 1
 );
 
 -- ── §4.5 Triggers ──
@@ -790,6 +869,14 @@ CREATE POLICY tenant_isolation ON usage_period_records
 REVOKE ALL ON usage_period_records FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE, DELETE ON usage_period_records TO billing_app;
 GRANT SELECT ON usage_period_records TO admin_readonly;
+ALTER TABLE trial_addon_caps ENABLE ROW LEVEL SECURITY;
+ALTER TABLE trial_addon_caps FORCE  ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON trial_addon_caps
+  USING      (rls_check_tenant(tenant_id, 'trial_addon_caps'))
+  WITH CHECK (rls_check_tenant(tenant_id, 'trial_addon_caps'));
+REVOKE ALL ON trial_addon_caps FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON trial_addon_caps TO billing_app;
+GRANT SELECT ON trial_addon_caps TO admin_readonly;
 
 -- ── Grants (§4.1, §4.3): explicit, never assumed through ownership ──
 -- Global price book: billing_app reads; billing_system writes (B-O11, B-O12).
@@ -808,12 +895,28 @@ GRANT SELECT ON payment_event_ledger, reconciliation_runs, reconciliation_findin
 GRANT SELECT ON billing_accounts, subscriptions, subscription_items, invoices, conversion_sagas,
   seat_change_schedules, plan_change_requests, seat_purchases, quota_addon_purchases,
   scheduled_emissions, idempotency_records, checkout_sessions, disputes TO billing_system;
+GRANT SELECT ON trial_addon_caps TO billing_system;
 
 GRANT USAGE, SELECT ON SEQUENCE subscription_status_history_id_seq TO billing_app;
 
--- RLS helper functions: callable by the roles whose queries evaluate the policy.
+-- RLS helper functions: least privilege on the SECURITY DEFINER helpers (§4.3;
+-- rev 0.59, was 000007). app_tenant_id(), log_rls_violation() and
+-- rls_check_tenant() run as their owner (billing_migrator). PostgreSQL grants
+-- EXECUTE to PUBLIC on every new function; that is revoked, and the remaining
+-- grants are narrowed to the roles whose queries evaluate a policy:
+--
+--   rls_check_tenant  called by every tenant_isolation policy (here and on
+--                     pending_audit_entries below): billing_app, admin_readonly
+--                     and billing_audit_drainer (NOBYPASSRLS; the drainer's
+--                     audit_drainer_all policy is OR-ed with tenant_isolation,
+--                     which is still evaluated). billing_system has BYPASSRLS,
+--                     so no policy is evaluated for it and it needs no grant.
+--   app_tenant_id     called only from inside rls_check_tenant and
+--   log_rls_violation log_rls_violation, i.e. as the owner: no role needs a grant.
+--
+-- The owner keeps EXECUTE implicitly; superusers are unaffected.
 REVOKE ALL ON FUNCTION app_tenant_id(), log_rls_violation(text, uuid, text), rls_check_tenant(uuid, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app_tenant_id(), rls_check_tenant(uuid, text) TO billing_app, billing_system, admin_readonly, billing_audit_drainer;
+GRANT EXECUTE ON FUNCTION rls_check_tenant(uuid, text) TO billing_app, admin_readonly, billing_audit_drainer;
 GRANT SELECT ON rls_violation_log TO admin_readonly;
 
 -- platform-events tables (outbox.ApplySchema, inbox.ApplySchema run first, §4.4).
@@ -828,3 +931,135 @@ BEGIN
     EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE public.%I TO billing_app', r.relname);
   END LOOP;
 END $$;
+
+-- ── §4.2.5 view: v_subscription_summary, security_invoker so RLS applies (rev 0.31, was 000003) ──
+CREATE VIEW v_subscription_summary WITH (security_invoker = true) AS
+SELECT s.*, i.quantity AS licensed_seats, i.price_id, p.unit_amount_minor, p.currency
+FROM subscriptions s
+JOIN subscription_items i ON i.billing_subscription_id = s.billing_subscription_id AND i.kind = 'seats'
+JOIN plan_prices p ON p.price_id = i.price_id;          -- security_invoker = true (RLS applies)
+GRANT SELECT ON v_subscription_summary TO billing_app, admin_readonly;
+
+-- ── §4.2.2 seed price book (HLD §6.3; rev 0.31, was 000002) ──
+-- plan_prices seed as provider = 'manual' rows only (the Phase 1 operator
+-- stub's prices). Stripe rows need a provider_price_id (chk_pp_provider_ref)
+-- and are created per environment through B-O11 / price-book-sync. Final
+-- Phase 1 commercial prices are loaded as data (BL-OQ-22); these rows are the
+-- stub/dev seed.
+INSERT INTO plan_prices (plan, interval, currency, unit_amount_minor, provider, provider_price_id, effective_from, created_by, reason) VALUES
+  ('starter', 'month', 'USD', 3500, 'manual', NULL, '2026-01-01T00:00:00Z', '00000000-0000-0000-0000-0000000000c1', 'Phase 1 seed for the manual stub (HLD §6.3, LLD §4.2.2)'),
+  ('starter', 'year', 'USD', 35700, 'manual', NULL, '2026-01-01T00:00:00Z', '00000000-0000-0000-0000-0000000000c1', 'Phase 1 seed for the manual stub (HLD §6.3, LLD §4.2.2)'),
+  ('pro', 'month', 'USD', 6900, 'manual', NULL, '2026-01-01T00:00:00Z', '00000000-0000-0000-0000-0000000000c1', 'Phase 1 seed for the manual stub (HLD §6.3, LLD §4.2.2)'),
+  ('pro', 'year', 'USD', 70380, 'manual', NULL, '2026-01-01T00:00:00Z', '00000000-0000-0000-0000-0000000000c1', 'Phase 1 seed for the manual stub (HLD §6.3, LLD §4.2.2)'),
+  ('enterprise', 'month', 'USD', 17900, 'manual', NULL, '2026-01-01T00:00:00Z', '00000000-0000-0000-0000-0000000000c1', 'Phase 1 seed for the manual stub (HLD §6.3, LLD §4.2.2)'),
+  ('enterprise', 'year', 'USD', 182580, 'manual', NULL, '2026-01-01T00:00:00Z', '00000000-0000-0000-0000-0000000000c1', 'Phase 1 seed for the manual stub (HLD §6.3, LLD §4.2.2)');
+
+-- ── §4.2.24 provider certifications: table, trg_pc_guard, grants, manual exempt record (rev 0.3, was 000004) ──
+CREATE TYPE certification_status AS ENUM ('pending_review', 'passed', 'failed', 'rejected', 'revoked', 'exempt');
+
+CREATE TABLE provider_certifications (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  provider              text NOT NULL CHECK (provider ~ '^[a-z][a-z0-9_]{1,30}$'),   -- 'stripe', 'checkout_com', 'adyen', 'manual'
+  adapter_version       text NOT NULL,                 -- AdapterVersion(): '<adapter semver>+<provider api version>'
+  provider_api_version  text,                          -- e.g. the Stripe API version pinned by the adapter; NULL for 'manual'
+  suite_version         text NOT NULL,                 -- certification suite version (§14.7)
+  status                certification_status NOT NULL,
+  proration_mode        text NOT NULL CHECK (proration_mode IN ('native', 'fallback', 'n/a')),
+  capabilities          jsonb NOT NULL,                -- ProviderCapabilities as declared by the adapter
+  results               jsonb NOT NULL,                -- [{capability, case, passed, evidence_ref}] (§19.6)
+  provider_account_ref  text,                          -- test-mode account the suite ran against (never a secret)
+  run_started_at        timestamptz,
+  run_finished_at       timestamptz,
+  certified_by          uuid NOT NULL,                 -- Billing engineer (operator sub) who submitted the run (B-O14)
+  certified_at          timestamptz NOT NULL DEFAULT now(),
+  reviewed_by           uuid,                          -- PCI owner group member who decided the run (B-O17, BL-OQ-21)
+  reviewed_at           timestamptz,
+  review_reason         text CHECK (length(review_reason) BETWEEN 10 AND 1000),
+  revoked_at            timestamptz,
+  revoked_by            uuid,
+  revoked_reason        text,
+  CONSTRAINT chk_pc_revoked CHECK ((status = 'revoked') = (revoked_at IS NOT NULL)),
+  CONSTRAINT chk_pc_passed_reviewed CHECK (status NOT IN ('passed', 'rejected', 'revoked')
+        OR (reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND review_reason IS NOT NULL)),
+  CONSTRAINT chk_pc_unreviewed CHECK (status NOT IN ('pending_review', 'failed', 'exempt') OR reviewed_by IS NULL),
+  CONSTRAINT chk_pc_two_people CHECK (reviewed_by IS NULL OR reviewed_by <> certified_by),   -- BIL-PROV-4
+  CONSTRAINT chk_pc_exempt CHECK (status <> 'exempt' OR provider = 'manual'),
+  CONSTRAINT chk_pc_fallback_named CHECK (status <> 'passed' OR proration_mode IN ('native', 'fallback'))
+);
+-- One live record per run: a failed, rejected or revoked run can be submitted again
+CREATE UNIQUE INDEX uq_pc_run ON provider_certifications (provider, adapter_version, suite_version)
+  WHERE status IN ('pending_review', 'passed', 'exempt');
+CREATE INDEX idx_provider_cert_current ON provider_certifications (provider, adapter_version)
+  WHERE status IN ('passed', 'exempt');
+
+-- BIL-PROV-4: never deleted; after insert only the review decision (B-O17) and revocation (B-O15) may change a row
+CREATE FUNCTION provider_certifications_guard() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'provider_certifications rows are never deleted' USING ERRCODE = 'P0001';
+  END IF;
+  IF (NEW.id, NEW.provider, NEW.adapter_version, NEW.provider_api_version, NEW.suite_version, NEW.proration_mode,
+      NEW.capabilities, NEW.results, NEW.provider_account_ref, NEW.run_started_at, NEW.run_finished_at,
+      NEW.certified_by, NEW.certified_at)
+     IS DISTINCT FROM
+     (OLD.id, OLD.provider, OLD.adapter_version, OLD.provider_api_version, OLD.suite_version, OLD.proration_mode,
+      OLD.capabilities, OLD.results, OLD.provider_account_ref, OLD.run_started_at, OLD.run_finished_at,
+      OLD.certified_by, OLD.certified_at) THEN
+    RAISE EXCEPTION 'provider_certifications: run, evidence and submitter are immutable' USING ERRCODE = 'P0001';
+  END IF;
+  IF OLD.status = 'pending_review' AND NEW.status IN ('passed', 'rejected')
+     AND OLD.reviewed_by IS NULL AND NEW.revoked_at IS NULL THEN
+    RETURN NEW;                                                  -- B-O17 decision
+  END IF;
+  IF OLD.status = 'passed' AND NEW.status = 'revoked'
+     AND (NEW.reviewed_by, NEW.reviewed_at, NEW.review_reason)
+         IS NOT DISTINCT FROM (OLD.reviewed_by, OLD.reviewed_at, OLD.review_reason) THEN
+    RETURN NEW;                                                  -- B-O15 revocation
+  END IF;
+  RAISE EXCEPTION 'provider_certifications: % -> % not allowed', OLD.status, NEW.status USING ERRCODE = 'P0001';
+END $$ LANGUAGE plpgsql;
+CREATE TRIGGER trg_pc_guard BEFORE UPDATE OR DELETE ON provider_certifications
+  FOR EACH ROW EXECUTE FUNCTION provider_certifications_guard();
+REVOKE ALL ON provider_certifications FROM PUBLIC;
+GRANT SELECT ON provider_certifications TO billing_app, admin_readonly;
+GRANT SELECT, INSERT, UPDATE ON provider_certifications TO billing_system;
+
+-- The manual adapter's exempt record for its compiled adapter_version (§4.4).
+-- internal/adapters/provider/manual must report exactly this version.
+INSERT INTO provider_certifications (provider, adapter_version, provider_api_version, suite_version, status,
+  proration_mode, capabilities, results, certified_by)
+VALUES ('manual', '1.0.0+manual', NULL, 'cert-1.0', 'exempt', 'n/a', '{}'::jsonb, '[]'::jsonb,
+  '00000000-0000-0000-0000-0000000000c1');
+
+-- ── §4.2.23 RLS on platform-audit's pending_audit_entries (library LLD §4.3; was 000005) ──
+-- auditoutbox.ApplySchema creates the table before this file runs (MigrateSchema).
+DO $$
+BEGIN
+  IF to_regclass('public.pending_audit_entries') IS NULL THEN
+    RAISE EXCEPTION '000001: pending_audit_entries does not exist; run auditoutbox.ApplySchema first (cmd/migrate does)';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'billing_audit_drainer') THEN
+    RAISE EXCEPTION '000001: role billing_audit_drainer (NOBYPASSRLS) must exist; the platform DB bootstrap creates it';
+  END IF;
+END $$;
+
+ALTER TABLE pending_audit_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pending_audit_entries FORCE  ROW LEVEL SECURITY;
+-- WITH CHECK admits platform_tenant (…00b1) rows written from a tenant-bound session.
+CREATE POLICY tenant_isolation ON pending_audit_entries
+  USING      (rls_check_tenant(tenant_id, 'pending_audit_entries'))
+  WITH CHECK (CASE WHEN tenant_id = '00000000-0000-0000-0000-0000000000b1' THEN true
+                   ELSE rls_check_tenant(tenant_id, 'pending_audit_entries') END);
+-- The drainer must see every row (auditoutbox.Runner).
+CREATE POLICY audit_drainer_all ON pending_audit_entries
+  FOR ALL TO billing_audit_drainer USING (true) WITH CHECK (true);
+
+REVOKE ALL ON pending_audit_entries FROM PUBLIC;
+GRANT SELECT, INSERT ON pending_audit_entries TO billing_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON pending_audit_entries TO billing_audit_drainer;
+GRANT SELECT ON pending_audit_entries TO admin_readonly;
+-- Global operator changes (price book, provider certifications, reconciliation
+-- runs) are written as billing_system; their AL-5 entry is enqueued in the same
+-- transaction (BIL-AUD-1; rev 0.36, was 000006). billing_system has BYPASSRLS,
+-- so no policy is needed.
+GRANT SELECT, INSERT ON pending_audit_entries TO billing_system;

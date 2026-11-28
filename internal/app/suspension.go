@@ -35,6 +35,8 @@ func (s *Service) RunLifecycleFollowUps(ctx context.Context, limit int) (int, er
 			err = s.setPause(ctx, Caller{}, f.TenantID, f.BillingSubscriptionID, false, "", "Automatic pause lifted on reactivation (CD-24)")
 		case "close":
 			err = s.closeOffboarded(ctx, f.TenantID, f.BillingSubscriptionID)
+		case "close_addons": // an offboarded trial account (no subscription)
+			err = s.closeOpenAddons(ctx, f.TenantID)
 		case "default_pm":
 			err = s.applyDefaultPM(ctx, f.TenantID, f.SessionID)
 		}

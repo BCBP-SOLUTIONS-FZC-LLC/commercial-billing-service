@@ -13,7 +13,7 @@ type AuditEntry struct {
 	EntryType       string // e.g. billing.refund.issued
 	Action          string // e.g. refund.issued
 	ActorID         string // operator sub; "" or domain.CommercialSystemPrincipal = commercial-system (service account)
-	TargetType      string // subscription | invoice | saga | adjustment | price_book | certification | reconciliation_run
+	TargetType      string // subscription | invoice | saga | adjustment | price_book | certification | reconciliation_run | tenant (B-O18)
 	TargetID        string
 	SourceEventType string // e.g. RefundIssued (also the key's first part)
 	NaturalID       string // makes the key unique: the refund id, adjustment id, …

@@ -112,6 +112,16 @@ func (c *LifecycleConsumer) Handle(ctx context.Context, ev TenantLifecycleEvent)
 			c.skipped(ev, skip)
 			return nil
 		}
+		if ev.Type == EventTenantSuspended && acct.IAMLifecycle == domain.LifecycleTrial && c.Subs != nil {
+			live, found, err := c.Subs.Live(ctx, ev.TenantID)
+			if err != nil {
+				return err
+			}
+			if !found || live.Status == domain.StatusIncomplete {
+				c.skipped(ev, domain.SkipTrialSuspension)
+				return nil
+			}
+		}
 		if err := c.Accounts.ApplyLifecycle(ctx, ev.TenantID, change(ev)); err != nil {
 			return err
 		}

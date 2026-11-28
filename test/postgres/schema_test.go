@@ -15,8 +15,8 @@ import (
 func TestMigrationsAppliedAndIdempotent(t *testing.T) {
 	ctx := context.Background()
 	v, dirty, err := pgadapter.DomainVersion(ctx, migrateDSN)
-	if err != nil || dirty || v != 12 {
-		t.Fatalf("domain version %d dirty=%v err=%v, want 12 clean", v, dirty, err)
+	if err != nil || dirty || v != 1 {
+		t.Fatalf("domain version %d dirty=%v err=%v, want 1 clean (one consolidated migration, LLD §4.4)", v, dirty, err)
 	}
 	if err := pgadapter.MigrateSchema(ctx, migrateDSN, nil); err != nil {
 		t.Fatalf("re-run must be a no-op: %v", err)
@@ -172,7 +172,7 @@ func TestViewRespectsRLS(t *testing.T) {
 	}
 }
 
-// 000007: the SECURITY DEFINER RLS helpers are not executable by PUBLIC;
+// 000001 (§4.3, rev 0.59): the SECURITY DEFINER RLS helpers are not executable by PUBLIC;
 // only the NOBYPASSRLS roles whose queries evaluate tenant_isolation may call
 // rls_check_tenant, and app_tenant_id / log_rls_violation are reachable only
 // through it. Every role still queries the tenant tables it is granted.

@@ -6,6 +6,25 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Changed (2026-11-29 — LLD rev 0.76: Entitlements' reply on trial token add-ons)
+
+- An expired trial sees `ineligible_reason: not_active` (Entitlements' reason); `trial_inactive` only before Entitlements PRs #8 and #9 are deployed. Packs of an unconverted trial are forfeited at IAM's purge (Entitlements E-9). No purchase is granted after offboarding (BL-OQ-31, EN-3a).
+- Docs aligned with the code and the partner teams (three reviews of 29 Nov 2026):
+  - LLD rebased on HLD v0.69; sibling versions AuthZ 1.54 (`b1f980b`), Audit Log 0.39 (`61e112c`, release `v0.4.0` to come), Entitlements 1.25 (`d4def73`);
+  - B-O1 to B-O18 everywhere (OP-G4, operator `HTTPRoute`, README, ARCHITECTURE); B-O18 "raise or lower", gated on Audit Log `v0.4.0` being deployed in the environment;
+  - reason order for a trial tenant (`not_available`, Entitlements' reason, `unlimited_quota`, `owner_only`), §17 error rows, 88 config keys, provider key `bsub:trial:<tenant_id>:customer`, AL-5 type `billing.trial_addon_cap.changed` in §10.6;
+  - trial-cost review: a monthly report with a quarterly review (P-4A, BL-OQ-32);
+  - BL-OQ-31 per-team status, T-1 for Entitlements, §20.10 gates; `billing-open-items.md` BL-OQ-31 and BL-OQ-32 rows;
+  - 77 invariants, `trial_addon_caps` in the ER diagram, `FEATURE_TRIAL_CAP_OVERRIDE` in the flag lists; `BIL-IDEM-2` marked done in `docs/invariants-coverage.md` (76 done, 1 partial).
+- **Migrations consolidated** (owner decision 29 Nov 2026; the service has never been deployed): Billing's twelve migrations `000001_initial_schema` … `000012_trial_token_addons` are replaced by one `000001_initial_schema` (`.up.sql` / `.down.sql`) that produces the same schema. Later `ALTER`s are folded into the `CREATE` statements (`saga_state` declares `reverting`; `idx_saga_due` and the 100000 `requested_seats` bound in their final form); the view, seed price book, provider certifications, audit-outbox RLS, helper grants and `trial_addon_caps` are in the same file. Proven by applying the old chain and the new file to two fresh Postgres 17 databases: `pg_dump --schema-only`, the seeded rows and a catalog query (enum order, columns, constraints, ACLs, RLS flags, function grants) are identical; the down migrations leave identical databases too. `billing_schema_migrations` now ends at version `1` (`test/postgres/schema_test.go`, `cmd/migrate` test); docs (LLD §4.4, §19.1, README, ARCHITECTURE, CONTRIBUTING, `.claude`) updated.
+
+### Fixed (2026-11-29 — LLD rev 0.76: review fixes for trial token add-ons)
+
+- **B-1 (money):** an offboarded trial account has no subscription, so the offboarding close never ran for its open add-on purchases. The lifecycle follow-up now adds `close_addons` for an offboarded account with no live subscription and an open purchase (`FollowUpRepository.Due`), run by `closeOpenAddons`. `confirmAddon` never grants to an offboarded account: it cancels the purchase and parks the payment `paid_after_cancel` (SEV-2 `BillingPaymentParked`), and `AddonInvoicePaid` answers `applied:paid_after_cancel`. Test: `TestOffboardedTrialAddonNeverGranted`.
+- **B-2:** `TenantSuspended` is no longer applied to a trial account with no live subscription (skip reason `trial_suspension`). Realm Provisioner reactivates a trial with `TrialReactivated`, which Billing does not consume, so the account would have stayed suspended for good; Entitlements refuses a suspended trial anyway. Test: `TestTrialAccountSuspensionNotApplied`.
+- **H-1:** a `TenantQuotaAddOnChanged` refund's `billing_ref` must be a canonical UUID, since Entitlements decodes it as `uuid.UUID`; the contract-test mirror is updated and the vendored Entitlements commit is `d4def73`.
+- Tests: an expired trial gets `not_active`; Entitlements' live eligibility shape (`{"eligible": true, "reason": null}`).
+
 ### Added (2026-11-28 — trial token add-ons, LLD rev 0.75)
 
 - **LLD rev 0.75** designs the HLD v0.69 decision that trial tenants may buy token add-ons:

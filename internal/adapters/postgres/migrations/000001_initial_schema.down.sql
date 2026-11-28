@@ -1,7 +1,26 @@
--- 000001_initial_schema down
--- Generated from docs/lld/commercial-lld-billing-service.md §4 (rev 0.31). Table and
--- constraint SQL is copied verbatim from the LLD; change the LLD first.
+-- 000001_initial_schema down: drops everything 000001 created, in reverse order.
+-- Generated from docs/lld/commercial-lld-billing-service.md §4. Change the LLD first.
+-- The platform-events and platform-audit tables belong to their libraries:
+-- only Billing's RLS and the billing_system grant on pending_audit_entries are
+-- removed here.
 
+-- pending_audit_entries (was 000005, 000006)
+REVOKE SELECT, INSERT ON pending_audit_entries FROM billing_system;
+DROP POLICY IF EXISTS audit_drainer_all ON pending_audit_entries;
+DROP POLICY IF EXISTS tenant_isolation ON pending_audit_entries;
+ALTER TABLE pending_audit_entries NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE pending_audit_entries DISABLE ROW LEVEL SECURITY;
+
+-- provider certifications (was 000004)
+DROP TRIGGER IF EXISTS trg_pc_guard ON provider_certifications;
+DROP TABLE IF EXISTS provider_certifications;
+DROP FUNCTION IF EXISTS provider_certifications_guard();
+DROP TYPE IF EXISTS certification_status;
+
+-- view (was 000003); the seed price book (was 000002) goes with plan_prices
+DROP VIEW IF EXISTS v_subscription_summary;
+
+DROP TABLE IF EXISTS trial_addon_caps;
 DROP TABLE IF EXISTS reconciliation_findings;
 DROP TABLE IF EXISTS reconciliation_runs;
 DROP TABLE IF EXISTS usage_period_records;

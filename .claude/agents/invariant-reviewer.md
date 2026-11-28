@@ -86,7 +86,7 @@ Check each item. Report only real breaches you can point at.
     - new accounts only with a `passed` / `exempt` certification for the current adapter version;
     - an adapter change bumps `AdapterVersion()`.
 11. **Defaults and config:**
-    - feature flags keep their §12 defaults (`FEATURE_DIRECT_SIGNUP`, `FEATURE_TOKEN_ADDONS`, `USAGE_BILLING_CONSUMER_ENABLED`, `AUTO_REVERT_ON_EFW` off; `OPERATOR_PATH_LIVE` false; `AUTO_PAUSE_ON_OPERATOR_SUSPENSION` true);
+    - feature flags keep their §12 defaults (`FEATURE_DIRECT_SIGNUP`, `FEATURE_TOKEN_ADDONS`, `USAGE_BILLING_CONSUMER_ENABLED`, `AUTO_REVERT_ON_EFW`, `FEATURE_TRIAL_CAP_OVERRIDE` off; `OPERATOR_PATH_LIVE` false; `AUTO_PAUSE_ON_OPERATOR_SUSPENSION` true);
     - new config keys have bounds in `config.Load()` and appear in Helm values;
     - no hard-coded timeouts or TTLs that the LLD makes configurable.
 12. **Errors and platform libraries (`BIL-API-6`, `BIL-OPS-10`):**

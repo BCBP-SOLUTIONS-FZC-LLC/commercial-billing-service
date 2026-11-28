@@ -86,6 +86,6 @@ type QuotaAddonPurchase struct {
 	IdempotencyKey    string
 	ConfirmedAt       *time.Time
 	EventID           *string
-	TrialPurchase     bool // bought during a trial; counts toward BIL-ADD-5 (000012)
+	TrialPurchase     bool // bought during a trial; counts toward BIL-ADD-5 (rev 0.75)
 	CreatedAt         time.Time
 }

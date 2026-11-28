@@ -14,8 +14,8 @@ It never holds card data (PCI SAQ A), and it is on no per-request hot path.
 **Module:** Go 1.26.11 · private module · three binaries from one image (`cmd/server`, `cmd/jobs`, `cmd/migrate`), plus the `cmd/certify` tool · Helm chart 0.7.0 · Stripe adapter 1.1.0
 
 **Design:**
-- Refines the Commercial Domain HLD **v0.65**.
-- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.75 (revision history at the top). It is the source of truth for everything here.
+- Refines the Commercial Domain HLD **v0.69**.
+- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.76 (revision history at the top). It is the source of truth for everything here.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) has the diagrams and runtime flows.
 
 **State:**
@@ -91,6 +91,7 @@ The hexagonal layout enforces this structurally: `internal/app` depends only on 
 | `FEATURE_DIRECT_SIGNUP` | B-I1 |
 | `FEATURE_TOKEN_ADDONS` | B-P19…B-P23 |
 | `FEATURE_SEAT_PURCHASE` | B-P6, B-P7 |
+| `FEATURE_TRIAL_CAP_OVERRIDE` | B-O18 |
 
 **Middleware chain:**
 - **Global:** a body cap, then `gincommon.ObservabilityMiddlewares` (panic recovery → request ID → tracing → correlation → metrics → logging → request deadline).
@@ -180,7 +181,7 @@ BFF alignment status: [`docs/lld/billing-open-items.md`](docs/lld/billing-open-i
 |---|---|---|
 | B-W1 | `POST /api/v1/webhooks/:provider` | Provider callback: verify signature, tolerance and `livemode`, insert into `payment_event_ledger`, answer `200`. A duplicate is `200` with no work; a bad signature is `400` and stores nothing; a body over `WEBHOOK_MAX_BODY_BYTES` is `413` |
 
-### Operator routes (17) — `/api/v1/operator/*`, `platform_operator` only
+### Operator routes (18) — `/api/v1/operator/*`, `platform_operator` only
 
 All operator routes answer `403` outside dev and test until IAM's operator path is live (`OPERATOR_PATH_LIVE`, `BIL-AUTH-6`). Every mutation needs a `reason` of 10–1000 characters.
 
@@ -203,6 +204,7 @@ All operator routes answer `403` outside dev and test until IAM's operator path 
 | B-O15 | `POST /billing/provider-certifications/:cert_id/revoke` | Revoke a certification |
 | B-O16 | `POST /tenants/:id/invoices/:invoice_id/disposition` | Finalise or void a draft held during a collection pause |
 | B-O17 | `POST /billing/provider-certifications/:cert_id/review` | Approve or reject a submitted run — `pci_owner_reviewer`, not the submitter (`BIL-PROV-4`) |
+| B-O18 | `PUT /tenants/:id/trial-addon-cap` | Raise or lower a trial tenant's token add-on cap (`BIL-ADD-5`; up to 10 packs and USD 2,000); `404` until `FEATURE_TRIAL_CAP_OVERRIDE` |
 
 ### Infrastructure routes
 
@@ -280,7 +282,7 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the diagrams: layer model, dependen
 cmd/
   server/                 commercial-billing: main.go, wiring.go, events.go, lifecycle.go (shutdown, loop supervision), service.go, identity.go
   jobs/                   one binary, --job=<name>, ten CronJobs
-  migrate/                platform-events and platform-audit schemas, then 000001–000007
+  migrate/                platform-events and platform-audit schemas, then 000001_initial_schema
   certify/                provider certification tool (not in the image)
 internal/
   domain/                 money, proration, transition tables, permissions, event payloads, §17 error catalogue
@@ -483,7 +485,7 @@ git clone https://github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service
 cd commercial-billing-service
 cp .env-example .env   # values match docker-compose.yml; never commit .env
 make docker-up         # Postgres 17 :5634 · PgBouncer :5633 · floci :4667 · stripe-mock :12111
-make migrate           # outbox + inbox + audit-outbox schemas, then 000001–000007
+make migrate           # outbox + inbox + audit-outbox schemas, then 000001_initial_schema
 make run               # API on :8180, metrics on :9190 (from .env-example)
 ```
 
@@ -713,6 +715,7 @@ Publishing the same `TenantConverted` again (same envelope `id`) does nothing: `
 | Feature flags | `FEATURE_DIRECT_SIGNUP` | `false` | B-I1 |
 | | `FEATURE_TOKEN_ADDONS` | `false` | B-P19…B-P23 |
 | | `FEATURE_SEAT_PURCHASE` | `true` | B-P6, B-P7 |
+| | `FEATURE_TRIAL_CAP_OVERRIDE` | `false` | B-O18; stays `false` until Audit Log `v0.4.0` is deployed in the environment (BL-OQ-31) |
 | | `OPERATOR_PATH_LIVE` | `false` | Operator routes `403` outside dev/test until true (`BIL-AUTH-6`) |
 | | `AUTO_REVERT_ON_EFW` | `false` | Early fraud warnings never revert automatically |
 | | `AUTO_PAUSE_ON_OPERATOR_SUSPENSION` | `true` | §8.10 |
@@ -849,7 +852,7 @@ Each alert links to a runbook in [`docs/runbooks/`](docs/runbooks/).
 |---|---|---|
 | `commercial-billing` | `/commercial-billing` (entrypoint) | HTTP server, consumers, outbox and audit runners, webhook processor, saga, follow-up, reconciliation and emission workers, registry refresh, metrics snapshot |
 | `jobs` | `/jobs` | One-shot CronJob binary, `--job=<name>` for the ten §13.2 jobs; pushes its run's metrics to `PUSHGATEWAY_URL` |
-| `migrate` | `/migrate` | One-shot schema migration (platform-events outbox and inbox, platform-audit outbox, then 000001–000007); exit 0 or 1 |
+| `migrate` | `/migrate` | One-shot schema migration (platform-events outbox and inbox, platform-audit outbox, then 000001_initial_schema); exit 0 or 1 |
 
 The image is a two-stage `Dockerfile`: a `golang:1.26.11-alpine` builder, then `gcr.io/distroless/static-debian13:nonroot` with no shell, running as a non-root user. `cmd/certify` is built by `make build` but is not shipped in the image.
 
@@ -1002,7 +1005,7 @@ Tenant reads (B-P1, histories, invoices from Postgres) need no other service, ex
 | Tenant admin UI (through the gateway) | B-P1…B-P26 | Billing page, checkout, plan and seat changes, add-ons, invoices, contact |
 | Signup BFF | B-I1 | Direct paid signup |
 | Stripe | B-W1 | Provider callbacks |
-| Platform operators (operator gateway) | B-O1…B-O17 | Corrections, refunds, reconciliation, price book, certification, suspension decisions |
+| Platform operators (operator gateway) | B-O1…B-O18 | Corrections, refunds, reconciliation, price book, certification, suspension decisions, trial add-on caps |
 
 ### 3. Async event dependencies
 

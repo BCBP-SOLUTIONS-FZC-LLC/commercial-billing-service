@@ -2,7 +2,7 @@
 
 This document describes the internal structure, dependency rules and runtime data flows of `commercial-billing-service`.
 
-`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.26.11), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.65** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.75). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
+`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.26.11), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.69** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.76). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
 
 **What Billing owns:**
 - subscriptions, renewals and seat licensing;
@@ -56,7 +56,7 @@ graph TD
     subgraph cmd["Composition roots — cmd/ (three runtime binaries in one image, plus cmd/certify)"]
         server["server/main.go + wiring.go + events.go + lifecycle.go + service.go + identity.go<br/>config.Load (refuses to start on any bad key, §12)<br/>gincommon logger, tracing, metrics registry, then pgcommon pool metrics<br/>optional RUN_MIGRATIONS (Helm sets false — the migrate hook Job owns it)<br/>bootstrap.Pools: app pool billing_app (RLS) + sysPool billing_system (BYPASSRLS)<br/>bootstrap.Providers + first certification refresh<br/>bootstrap.Audit (platform-audit outbox mode) · bootstrap.NewService<br/>event bus: outbox runner + SNS publisher with Glue codec, tenant-billing-q consumer (+ usage-billing-q when enabled), delayed emissions<br/>deterministic startup checks before listen: Glue schema versions, queue RedrivePolicy outside dev<br/>router: webhook route, API routes, docs routes<br/>background loops: webhook processor, saga worker, lifecycle follow-ups,<br/>reconciliation runs, registry refresh, metrics snapshot, audit runner<br/>(supervised: a stopped loop restarts in-process, backoff 1 s to 5 min)<br/>API on APP_PORT 8080, /metrics on METRICS_PORT 9090<br/>shutdown: /readyz fails, SHUTDOWN_DRAIN_DELAY, HTTP drain ∥ consumers/outbox/audit,<br/>pools, metrics listener, tracer, logger flush (worst case 48 s of a 50 s budget)<br/>terminationGracePeriodSeconds 60 (preStop sleep 10 s)"]
         jobs["jobs/main.go<br/>one binary, --job=name, ten CronJobs (§13.2)<br/>saga-sweeper · seat-renewal · downgrade-apply · purchase-expiry<br/>seat-projection-check · pii-minimisation · outbox-prune<br/>processed-events-prune · renewal-repricing · idempotency-prune<br/>same use cases as the server (internal/bootstrap)<br/>pushes its run's series to PUSHGATEWAY_URL"]
-        migrate["migrate/main.go<br/>MigrateSchema: outbox + inbox schemas, then the audit outbox, then 000001–000007<br/>MIGRATION_DATABASE_URL, direct to Postgres, never PgBouncer<br/>Helm hook Job, exit 0 or 1"]
+        migrate["migrate/main.go<br/>MigrateSchema: outbox + inbox schemas, then the audit outbox, then 000001_initial_schema<br/>MIGRATION_DATABASE_URL, direct to Postgres, never PgBouncer<br/>Helm hook Job, exit 0 or 1"]
         certify["certify/main.go (not in the image)<br/>run · submit (B-O14) · review (B-O17) · check (release gate)"]
     end
 
@@ -243,7 +243,7 @@ Routes fall into four groups with different callers and guards (LLD §5.3).
 | Tenant B-P1…B-P26 | `/api/v1/tenants/:id/…` | Tenant admin UI through the gateway (CD-19 headers `x-user-id`, `x-tenant-id`, `x-tenant-roles`) | `gincommon.ProtectedMiddlewares` (RequireAuth, ContextMiddleware) → `rejectSystemCaller` (`BIL-AUTH-4`) → body limit → JSON content type → `requirePathTenant` (`x-tenant-id` = `:id`, `BIL-API-2`) → per-route `requirePermission` (`BIL-AUTH-1`, `BIL-AUTH-7`) → idempotency |
 | Internal B-I1 | `POST /api/v1/internal/subscriptions/authorize-and-charge` | Signup BFF over the mesh | `requireBFFCaller` (SPIFFE principal from `X-Forwarded-Client-Cert` = `BFF_CALLER_PRINCIPAL`, `BIL-AUTH-3`) → `rejectSystemCaller` → idempotency |
 | Webhook B-W1 | `POST /api/v1/webhooks/:provider` | Payment provider | No identity middleware. The provider signature is the only trust (`BIL-AUTH-5`) |
-| Operator B-O1…B-O17 | `/api/v1/operator/…` | Platform operator through the operator gateway | Operator-action counter → `ProtectedMiddlewares` → `rejectSystemCaller` → `requireOperator` (`platform_operator`, `403` until `OPERATOR_PATH_LIVE`, `BIL-AUTH-2`, `BIL-AUTH-6`) → body limit → JSON content type. B-O17 additionally requires `pci_owner_reviewer`, not held by the submitter (`BIL-PROV-4`) |
+| Operator B-O1…B-O18 | `/api/v1/operator/…` | Platform operator through the operator gateway | Operator-action counter → `ProtectedMiddlewares` → `rejectSystemCaller` → `requireOperator` (`platform_operator`, `403` until `OPERATOR_PATH_LIVE`, `BIL-AUTH-2`, `BIL-AUTH-6`) → body limit → JSON content type. B-O17 additionally requires `pci_owner_reviewer`, not held by the submitter (`BIL-PROV-4`). B-O18 is registered only when `FEATURE_TRIAL_CAP_OVERRIDE=true` (`404` otherwise) |
 
 The sequence below follows a seat purchase (B-P7). It is a typical charging tenant route: idempotent, locked per tenant, calls the provider outside any transaction, and commits the state change and its event together.
 
@@ -518,10 +518,10 @@ Billing has **no shared cache**. Money, seat and status state is always read fro
 
 **Database:**
 - one Postgres 17 database, with PgBouncer in transaction mode for the app pool; migrations go direct;
-- **25 Billing tables**, plus platform-events' `outbox_events`, `outbox_dead_letters` and `processed_events`, and platform-audit's `pending_audit_entries`;
-- migrations `000001`–`000007` (`internal/adapters/postgres/migrations`), applied after the library schemas (LLD §4.4); `000007` narrows `EXECUTE` on the RLS helpers (`rls_check_tenant` for `billing_app`, `admin_readonly` and `billing_audit_drainer` only).
+- **26 Billing tables**, plus platform-events' `outbox_events`, `outbox_dead_letters` and `processed_events`, and platform-audit's `pending_audit_entries`;
+- one migration, `000001_initial_schema` (`internal/adapters/postgres/migrations`), applied after the library schemas (LLD §4.4); the twelve migrations of revs 0.31 to 0.75 were consolidated into it before the first deployment (LLD rev 0.76), with the same schema. It narrows `EXECUTE` on the RLS helpers (`rls_check_tenant` for `billing_app`, `admin_readonly` and `billing_audit_drainer` only) and includes `quota_addon_purchases.trial_purchase` and the table `trial_addon_caps` (LLD rev 0.75).
 
-**RLS:** **18 Billing tables** are tenant-scoped, as is `pending_audit_entries`. Each has `ENABLE` + `FORCE ROW LEVEL SECURITY` and the `tenant_isolation` policy (`rls_check_tenant(tenant_id, '<table>')`, `BIL-RLS-1`).
+**RLS:** **19 Billing tables** are tenant-scoped, as is `pending_audit_entries`. Each has `ENABLE` + `FORCE ROW LEVEL SECURITY` and the `tenant_isolation` policy (`rls_check_tenant(tenant_id, '<table>')`, `BIL-RLS-1`).
 
 **Global tables** (no RLS, written through `billing_system` only, `BIL-RLS-3`):
 - `plan_prices`, `token_packs`;
@@ -590,6 +590,15 @@ erDiagram
         bigint tokens_total
         purchase_status status
         uuid event_id "TenantQuotaAddOnChanged (BIL-ADD-2)"
+        boolean trial_purchase "bought during a trial (BIL-ADD-5 cap, trial-cost report)"
+    }
+    trial_addon_caps {
+        uuid tenant_id PK
+        int max_packs "1-10"
+        bigint max_amount_minor "1-200000 (USD)"
+        text reason
+        uuid set_by "operator (B-O18)"
+        bigint record_version
     }
     invoices {
         uuid invoice_id PK
@@ -647,6 +656,7 @@ erDiagram
     subscriptions ||--o{ seat_purchases : "bought on"
     subscriptions ||--o{ seat_change_schedules : "reduced by"
     billing_accounts ||--o{ quota_addon_purchases : buys
+    billing_accounts |o--o| trial_addon_caps : "same tenant_id, no FK; deleted at conversion"
     billing_accounts ||--o{ invoices : billed
     invoices ||--o{ refunds : "refunded by"
     plan_prices ||--o{ subscription_items : prices
@@ -821,7 +831,7 @@ Full table: LLD §9.5. Runbooks: [`docs/runbooks/`](docs/runbooks/) (27 files: a
 
 ## Key invariants
 
-76 `BIL-*` invariants are defined in the LLD. Each is referenced by ID at its enforcement point and tested by a test whose name contains the ID. [`docs/invariants-coverage.md`](docs/invariants-coverage.md) maps every one to its enforcement location, test and status. The ones that shape the architecture:
+77 `BIL-*` invariants are defined in the LLD. Each is referenced by ID at its enforcement point and tested by a test whose name contains the ID. [`docs/invariants-coverage.md`](docs/invariants-coverage.md) maps every one to its enforcement location, test and status. The ones that shape the architecture:
 
 | Invariant | Rule |
 |---|---|
@@ -871,10 +881,10 @@ Full table: LLD §9.5. Runbooks: [`docs/runbooks/`](docs/runbooks/) (27 files: a
   - egress to Entitlements is allowed only on the eligibility `GET` (W-10); istiod on 15012; HTTPS to public addresses, plus `networkPolicy.awsEndpointCIDRs` (server only) for VPC interface endpoints and an optional `networkPolicy.egressGateway`;
   - CronJob and migrate pods have their own NetworkPolicies (CronJobs: DNS, istiod, Postgres, Core and RP, 443, Pushgateway, OTel; migrate: DNS and 5432);
   - the monitoring namespace may reach `/metrics`.
-- **Gateway:** tenant and operator `HTTPRoute`s; the operator route lists B-O1…B-O17; tenant routes are limited to 20 rps per tenant; B-W1 is rate-limited to 50 rps per client IP (one bucket per IPv4 and per IPv6 client; needs the gateway's `numTrustedHops` to see the real client), with an optional source-CIDR allow-list (`gateway.webhook.allowedSourceCIDRs`).
+- **Gateway:** tenant and operator `HTTPRoute`s; the operator route lists B-O1…B-O18; tenant routes are limited to 20 rps per tenant; B-W1 is rate-limited to 50 rps per client IP (one bucket per IPv4 and per IPv6 client; needs the gateway's `numTrustedHops` to see the real client), with an optional source-CIDR allow-list (`gateway.webhook.allowedSourceCIDRs`).
 - **Render-time guards:** staging and prod refuse to render with `PeerAuthentication`, `AuthorizationPolicy` or `NetworkPolicy` disabled, the placeholder account `000000000000`, a missing IRSA role ARN, empty SNS topic or tenant queue values, or empty `networkPolicy.postgresCIDRs`; every environment needs `metrics.scrapeMode` `plaintext` or `mesh`. `release.yml` sets the account values for the production deploy only, from the `production` environment's `BILLING_*` variables; a staging deploy must supply them itself.
 - **Monitoring and secrets:** `ServiceMonitor`; `PrometheusRule`; a dashboard ConfigMap; `ExternalSecret`s per workload.
-- **Defaults:** `OPERATOR_PATH_LIVE: "false"`, `FEATURE_DIRECT_SIGNUP: "false"`, `FEATURE_TOKEN_ADDONS: "false"`.
+- **Defaults:** `OPERATOR_PATH_LIVE: "false"`, `FEATURE_DIRECT_SIGNUP: "false"`, `FEATURE_TOKEN_ADDONS: "false"`, `FEATURE_TRIAL_CAP_OVERRIDE: "false"`.
 - **Values:** `values.yaml`, plus `values-dev.yaml`, `values-staging.yaml` and `values-prod.yaml`.
 
 `make helm-check` runs:
@@ -999,7 +1009,8 @@ A service consuming `billing.events` must:
 - BL-OQ-12, Notification messages;
 - BL-OQ-28, Entitlements' findings: Glue decode on its consumer (F-5, critical), access to the eligibility route (F-1, F-2), the plan-change race (F-6) and B-4 to B-8. All are fixed on Entitlements' `main` (PR #4, `52d7ac6`) and re-checked by Billing; they wait on Entitlements' deploy;
 - CD-59 (numbered CD-57 in HLD v0.66), the settle-only sign-in for a suspended tenant's owner (IAM; support settles until it is built, BL-OQ-30 b);
-- Audit Log `v0.3.0` live before `FEATURE_TOKEN_ADDONS=true` (HLD §17.9 V-9).
+- Audit Log `v0.3.0` live before `FEATURE_TOKEN_ADDONS=true` (HLD §17.9 V-9);
+- BL-OQ-31, trial token add-ons: Entitlements `d4def73` (PRs #8 and #9) released and deployed and Usage & Metering's trial drawdown before trial purchases; Audit Log `v0.4.0` deployed and OP-G4 passed before `FEATURE_TRIAL_CAP_OVERRIDE=true`.
 
 **Before go-live:** certification of Stripe adapter 1.1.0 in staging (the release gate fails until then), the Loki rules for the log-based alerts (`BillingReversalDecisionNeeded`, `BillingReviewTrigger`, `BillingPaymentParked`), and the LLD §20.10 checks (Pushgateway `honorLabels`, kube-state-metrics CronJob families, AWS endpoint CIDRs, client IP trust, scrape mode, `production` deployment-branch rules).
 

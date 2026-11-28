@@ -19,6 +19,12 @@ const (
 	SkipNoAccount  LifecycleSkip = "no_account" // a trial tenant Billing has no account for
 	SkipOffboarded LifecycleSkip = "offboarded" // offboarded is terminal regardless of time
 	SkipStale      LifecycleSkip = "stale"      // time not newer than iam_last_event_at
+	// SkipTrialSuspension: an operator suspension of a trial tenant whose
+	// account exists only for trial add-ons. RP reactivates a trial with
+	// TrialReactivated, which Billing does not consume, so applying the
+	// suspension would leave the account suspended for good; Entitlements
+	// refuses a suspended trial on every purchase anyway (rev 0.76).
+	SkipTrialSuspension LifecycleSkip = "trial_suspension"
 )
 
 // LifecycleDecision is BIL-EVT-3: last-writer-wins on the envelope time

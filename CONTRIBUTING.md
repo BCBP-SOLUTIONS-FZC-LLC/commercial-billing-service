@@ -24,7 +24,7 @@ cd commercial-billing-service
 make setup             # .env from .env-example (values match docker-compose.yml; never commit .env) + git hooks
 make tidy
 make docker-up         # Postgres 17 + PgBouncer + floci + stripe-mock
-make migrate           # library schemas, then 000001–000007
+make migrate           # library schemas, then 000001_initial_schema
 make lint
 make test              # unit, HTTP, contract, observability (no Docker)
 make run               # API on :8180, metrics on :9190
@@ -141,7 +141,7 @@ For the full picture see [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`.claude/key-
 
 ### Adding a migration
 
-1. Add `NNNNNN_description.up.sql` and `.down.sql` to `internal/adapters/postgres/migrations/`, numbered after the last one (`000007`). **Never edit or renumber an existing migration.** They are embedded and applied in order, and Billing's history is tracked in `billing_schema_migrations`.
+1. Add `NNNNNN_description.up.sql` and `.down.sql` to `internal/adapters/postgres/migrations/`, numbered after the last one (`000001_initial_schema` is the only one, so the next is `000002`). **Never edit or renumber an existing migration.** (The twelve pre-deployment migrations were consolidated into `000001` once, before the first deployment, LLD rev 0.76; that is not repeated after a deployment.) An enum value added with `ALTER TYPE … ADD VALUE` goes in its own migration: it cannot be used in the transaction that adds it. They are embedded and applied in order, and Billing's history is tracked in `billing_schema_migrations`.
 2. **Tenant-scoped tables:**
    - `ENABLE` + `FORCE ROW LEVEL SECURITY`;
    - the `tenant_isolation` policy using `rls_check_tenant(tenant_id, '<table>')`;

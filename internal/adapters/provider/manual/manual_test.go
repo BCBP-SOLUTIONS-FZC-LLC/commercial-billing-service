@@ -11,14 +11,14 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/app/port"
 )
 
-// The exempt record in migration 000004 must name exactly AdapterVersion.
+// The exempt record in migration 000001 must name exactly AdapterVersion.
 func TestAdapterVersionMatchesMigration(t *testing.T) {
-	sql, err := os.ReadFile("../../postgres/migrations/000004_provider_certifications.up.sql")
+	sql, err := os.ReadFile("../../postgres/migrations/000001_initial_schema.up.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(sql), "'manual', '"+AdapterVersion+"'") {
-		t.Fatalf("migration 000004 does not insert the exempt record for %s", AdapterVersion)
+		t.Fatalf("migration 000001 does not insert the exempt record for %s", AdapterVersion)
 	}
 }
 

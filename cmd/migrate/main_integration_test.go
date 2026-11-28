@@ -45,7 +45,7 @@ func TestRunMigratesAndIsIdempotent(t *testing.T) {
 		}
 	}
 	version, dirty, err := pgadapter.DomainVersion(ctx, u.String())
-	if err != nil || dirty || version < 5 {
+	if err != nil || dirty || version != 1 {
 		t.Fatalf("domain version %d dirty %v: %v", version, dirty, err)
 	}
 }

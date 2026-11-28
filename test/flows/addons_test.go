@@ -295,3 +295,55 @@ func TestTrialTokenAddonFlow(t *testing.T) {
 		t.Fatalf("saga %s", got)
 	}
 }
+
+// BL-OQ-31 EN-3a (rev 0.76, review B-1): a trial tenant offboarded with a
+// purchase still open. (1) A payment that settles before the follow-up runs
+// is never granted: the purchase is cancelled and parked paid_after_cancel.
+// (2) The offboarding follow-up closes the open purchases of an account with
+// no subscription (close_addons), voiding the invoice.
+func TestOffboardedTrialAddonNeverGranted(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	e.ent.elig = "eligible"
+	req := app.AddonPurchaseRequest{PackCode: "tokens_1m", PackQuantity: 1, AcceptTerms: true}
+	buy := func(tenant, key string) string {
+		t.Helper()
+		e.stripe.change = []confirmAnswer{{err: errNoPM}}
+		res, err := e.svc.PurchaseTokenAddon(ctx, withKey(owner, key), tenant, req)
+		if err != nil || res.Status != "requires_action" {
+			t.Fatalf("trial purchase %+v %v", res, err)
+		}
+		return res.PurchaseID
+	}
+
+	// (1) Paid after offboarding, before the follow-up.
+	t1 := newTenant()
+	p1 := buy(t1, "k-off-tr1")
+	setLifecycle(t, t1, "offboarded", nil)
+	cur := invoiceState("in_addon:"+p1, "", "paid", "manual", e.now, 1)
+	delete(cur.Fields, "subscription")
+	cur.Fields["amount_paid_minor"] = int64(4900)
+	if out, err := e.handle(t, t1, paidChain(e.svc), callback("evt_off_paid", "invoice.paid", domain.KindInvoicePaid), cur); err != nil || out != "applied:paid_after_cancel" {
+		t.Fatalf("paid after offboarding: %s %v", out, err)
+	}
+	if got := scalar[string](t, `SELECT status::text FROM quota_addon_purchases WHERE purchase_id = $1`, p1); got != "cancelled" {
+		t.Fatalf("purchase %s", got)
+	}
+	if n := scalar[int](t, `SELECT count(*) FROM outbox_events WHERE tenant_id = $1 AND event_type = 'TenantQuotaAddOnChanged'`, t1); n != 0 {
+		t.Fatalf("granted to an offboarded tenant: %d events", n)
+	}
+
+	// (2) The follow-up closes an open purchase of an account with no subscription.
+	t2 := newTenant()
+	p2 := buy(t2, "k-off-tr2")
+	setLifecycle(t, t2, "offboarded", nil)
+	if _, err := e.svc.RunLifecycleFollowUps(ctx, 100); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar[string](t, `SELECT status::text FROM quota_addon_purchases WHERE purchase_id = $1`, p2); got != "cancelled" {
+		t.Fatalf("open purchase after offboarding: %s", got)
+	}
+	if len(e.stripe.called("VoidInvoice in_addon:"+p2)) != 1 {
+		t.Fatalf("invoice not voided: %v", e.stripe.called("VoidInvoice"))
+	}
+}
