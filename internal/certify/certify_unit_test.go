@@ -75,8 +75,8 @@ func (s *stubProv) ListSince(context.Context, port.ReconKind, time.Time, string)
 
 func TestCasesPerProrationMode(t *testing.T) {
 	native, fallback := Cases(port.ProrationNative), Cases(port.ProrationFallback)
-	if len(native) != len(fallback) || len(native) != 31 {
-		t.Fatalf("native %d, fallback %d cases, want 31 each", len(native), len(fallback))
+	if len(native) != len(fallback) || len(native) != 32 {
+		t.Fatalf("native %d, fallback %d cases, want 32 each", len(native), len(fallback))
 	}
 	pc := fallback[len(fallback)-2]
 	if pc.Capability != "proration" || pc.ID != "calculator_charged" || !pc.Required {

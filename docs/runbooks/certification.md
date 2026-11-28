@@ -25,7 +25,7 @@ bin/certify run --target test-mode --out record.json --evidence-dir evidence \
   (no public endpoint is needed).
 - IAM (Core, Realm Provisioner) and Entitlements are stubbed: the suite
   certifies the provider and Billing's mapping of it.
-- Exit 0 only when every required case passed (30: the `cert-1.0` cases of
+- Exit 0 only when every required case passed (31: the `cert-1.1` cases of
   LLD §14.7 plus the proration case). `collection_pause` is recorded, not
   required.
 

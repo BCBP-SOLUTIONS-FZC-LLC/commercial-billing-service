@@ -4,6 +4,7 @@ package flows_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -290,6 +291,15 @@ func TestTrialTokenAddonFlow(t *testing.T) {
 	}
 	if n := scalar[int](t, `SELECT count(*) FROM trial_addon_caps WHERE tenant_id = $1`, tenant); n != 0 {
 		t.Fatalf("override after TenantConverted: %d", n)
+	}
+	// Cap history (rev 0.78, PF-3): every B-O18 change by the operator, then
+	// the conversion's removal back to the default, kept after the delete.
+	hist := scalar[string](t, `SELECT string_agg(source||':'||old_max_packs||'>'||new_max_packs||':'||new_max_amount_minor||':'||changed_by::text, ' ' ORDER BY changed_at, source DESC)
+		FROM trial_addon_cap_history WHERE tenant_id = $1`, tenant)
+	last := " conversion:"
+	if !strings.HasPrefix(hist, "operator:1>") || !strings.Contains(hist, last) || !strings.HasSuffix(hist, ">1:5000:"+domain.CommercialSystemPrincipal) ||
+		!strings.Contains(hist, ":"+operator.UserID) {
+		t.Fatalf("cap history %q", hist)
 	}
 	if got := scalar[string](t, `SELECT state::text FROM conversion_sagas WHERE billing_subscription_id = $1`, sub); got != "confirmed" {
 		t.Fatalf("saga %s", got)

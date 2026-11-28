@@ -57,7 +57,7 @@ func TestBIL_AUD_1_PriceBook(t *testing.T) {
 
 func certReq(suite string, skip string) app.CertificationRequest {
 	var results []app.CertificationResult
-	for group, cases := range domain.CertSuite["cert-1.0"] {
+	for group, cases := range domain.CertSuite["cert-1.1"] {
 		for _, c := range cases {
 			if group+"/"+c != skip {
 				results = append(results, app.CertificationResult{Capability: group, Case: c, Passed: true, EvidenceRef: "s3://e/" + c})
@@ -80,11 +80,11 @@ func TestCertification(t *testing.T) {
 		t.Fatalf("suite: %v", err)
 	}
 	var de *domain.DomainError
-	if _, err := e.svc.SubmitCertification(ctx, operator, certReq("cert-1.0", "refunds/partial")); !asDomain(err, &de) ||
+	if _, err := e.svc.SubmitCertification(ctx, operator, certReq("cert-1.1", "refunds/partial")); !asDomain(err, &de) ||
 		de.Code != domain.ErrCertificationIncomplete || de.Extensions["missing_cases"].([]string)[0] != "refunds/partial" {
 		t.Fatalf("incomplete: %v", err)
 	}
-	req := certReq("cert-1.0", "")
+	req := certReq("cert-1.1", "")
 	v, err := e.svc.SubmitCertification(ctx, operator, req)
 	if err != nil || v.Status != "pending_review" || v.EnabledForNewAccounts {
 		t.Fatalf("submit %+v %v", v, err)

@@ -286,6 +286,9 @@ type TrialCapRepo interface {
 	// DeleteTrialCap removes the override (conversion confirmed, §7.1); no
 	// row is not an error.
 	DeleteTrialCap(ctx context.Context, tenantID string) error
+	// AppendTrialCapChange appends a trial_addon_cap_history row (§4.2.27,
+	// rev 0.78) in the transaction in ctx.
+	AppendTrialCapChange(ctx context.Context, c domain.TrialCapChange) error
 }
 
 // CertificationRun is a B-O14 submission as stored.
@@ -357,4 +360,19 @@ type ReconRepo interface {
 	// holds, keyed by provider invoice id (§8.13 invoice_mismatch).
 	InvoiceMirrors(ctx context.Context, provider string, ids []string) (map[string]ReconInvoice, error)
 	UnknownCustomerEvents(ctx context.Context, provider string, from, to time.Time) ([]string, error)
+}
+
+// ReportRepo builds and stores the monthly trial add-on report (BL-OQ-32,
+// §8.7, rev 0.77) on the system pool: a cross-tenant read listed in §4.3
+// (BIL-RLS-3), written as billing_system.
+type ReportRepo interface {
+	// TrialAddonActivity is each tenant's trial add-on activity in [from, to).
+	TrialAddonActivity(ctx context.Context, from, to time.Time) ([]domain.TrialAddonReportRow, error)
+	// TrialAddonReportExists reports whether the month is already stored.
+	TrialAddonReportExists(ctx context.Context, month time.Time) (bool, error)
+	// SaveTrialAddonReport inserts the month once; false when it already
+	// exists. Runs in the system transaction in ctx.
+	SaveTrialAddonReport(ctx context.Context, r domain.TrialAddonReport) (bool, error)
+	// TrialAddonReport reads one stored month.
+	TrialAddonReport(ctx context.Context, month time.Time) (domain.TrialAddonReport, bool, error)
 }

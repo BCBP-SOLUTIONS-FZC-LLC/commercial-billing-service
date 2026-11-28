@@ -81,13 +81,13 @@ func TestReplayIsLogged(t *testing.T) {
 
 func fullRun(mode, declared string) app.CertificationRequest {
 	var results []app.CertificationResult
-	for group, cases := range domain.CertSuite["cert-1.0"] {
+	for group, cases := range domain.CertSuite["cert-1.1"] {
 		for _, c := range cases {
 			results = append(results, app.CertificationResult{Capability: group, Case: c, Passed: true, EvidenceRef: "s3://e/" + c})
 		}
 	}
 	results = append(results, app.CertificationResult{Capability: "proration", Case: "preview_equals_charge", Passed: true, EvidenceRef: "s3://e/p"})
-	return app.CertificationRequest{Provider: "stripe", AdapterVersion: "9.9.9+" + newTenant()[:8], SuiteVersion: "cert-1.0", ProrationMode: mode,
+	return app.CertificationRequest{Provider: "stripe", AdapterVersion: "9.9.9+" + newTenant()[:8], SuiteVersion: "cert-1.1", ProrationMode: mode,
 		Capabilities: json.RawMessage(`{"Proration":"` + declared + `"}`), Results: results, RunStartedAt: time.Now().Add(-time.Hour),
 		RunFinishedAt: time.Now(), Reason: "Phase 1 certification run"}
 }

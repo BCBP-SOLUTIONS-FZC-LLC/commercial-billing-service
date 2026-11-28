@@ -81,6 +81,7 @@ const (
 	ErrRunNotFound                  ErrorCode = "RUN_NOT_FOUND"
 	ErrLedgerEventNotFound          ErrorCode = "LEDGER_EVENT_NOT_FOUND"
 	ErrCertificationNotFound        ErrorCode = "CERTIFICATION_NOT_FOUND"
+	ErrReportNotFound               ErrorCode = "REPORT_NOT_FOUND" // B-O19 (rev 0.77)
 	ErrSubscriptionAlreadyExists    ErrorCode = "SUBSCRIPTION_ALREADY_EXISTS"
 	ErrSubscriptionRequired         ErrorCode = "SUBSCRIPTION_REQUIRED"
 	ErrSubscriptionNotActive        ErrorCode = "SUBSCRIPTION_NOT_ACTIVE"
@@ -145,7 +146,7 @@ var errorStatus = map[ErrorCode]int{
 	ErrInsufficientPermission: 403, ErrInsufficientRole: 403,
 	ErrSubscriptionNotFound: 404, ErrPurchaseNotFound: 404, ErrInvoiceNotFound: 404, ErrSagaNotFound: 404,
 	ErrScheduleNotFound: 404, ErrPlanChangeNotFound: 404, ErrRunNotFound: 404, ErrLedgerEventNotFound: 404,
-	ErrCertificationNotFound:     404,
+	ErrCertificationNotFound: 404, ErrReportNotFound: 404,
 	ErrSubscriptionAlreadyExists: 409, ErrSubscriptionRequired: 409, ErrSubscriptionNotActive: 409,
 	ErrSubscriptionNotLapsed: 409, ErrSubscriptionEnding: 409, ErrAccountClosed: 409, ErrCollectionPaused: 409,
 	ErrInvoiceNotHeld: 409, ErrPlanChangeBlocked: 409, ErrPlanChangePending: 409, ErrSamePlan: 409,

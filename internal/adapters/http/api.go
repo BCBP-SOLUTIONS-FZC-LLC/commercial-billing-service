@@ -42,9 +42,9 @@ type Route struct {
 }
 
 // Routes returns the catalogue in registration order: 26 tenant routes,
-// B-I1 and 18 operator routes (B-W1 is mounted by the webhook adapter).
+// B-I1 and 19 operator routes (B-W1 is mounted by the webhook adapter).
 func Routes() []Route {
-	out := make([]Route, 0, 45)
+	out := make([]Route, 0, 46)
 	for _, r := range tenantRoutes {
 		out = append(out, r.Route)
 	}
@@ -63,6 +63,8 @@ type handlerFactory struct {
 	req    reflect.Type // nil: no body
 	res    reflect.Type // nil: no body
 	status int
+	// media is a non-JSON 200 body's media type (B-O19 text/csv); "" = JSON.
+	media string
 }
 
 type routeDef struct {

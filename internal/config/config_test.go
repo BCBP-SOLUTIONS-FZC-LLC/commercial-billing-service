@@ -63,7 +63,7 @@ func TestDefaultsMatchLLD(t *testing.T) {
 		{"PIIMinimiseOffboardedDays", c.PIIMinimiseOffboardedDays, 90},
 		{"PIIMinimiseAbandonedDays", c.PIIMinimiseAbandonedDays, 30},
 		{"DefaultPaymentProvider", c.DefaultPaymentProvider, "stripe"},
-		{"ProviderCertSuiteVersion", c.ProviderCertSuiteVersion, "cert-1.0"},
+		{"ProviderCertSuiteVersion", c.ProviderCertSuiteVersion, "cert-1.1"},
 		{"DefaultCurrency", c.DefaultCurrency, "USD"},
 		{"RepriceCutoff", c.RepriceCutoff, time.Hour},
 		{"ProrationBelowMinimum", c.ProrationBelowMinimum, "free_until_renewal"},

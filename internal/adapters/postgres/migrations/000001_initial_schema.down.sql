@@ -20,6 +20,8 @@ DROP TYPE IF EXISTS certification_status;
 -- view (was 000003); the seed price book (was 000002) goes with plan_prices
 DROP VIEW IF EXISTS v_subscription_summary;
 
+DROP TABLE IF EXISTS trial_addon_reports;
+DROP TABLE IF EXISTS trial_addon_cap_history;
 DROP TABLE IF EXISTS trial_addon_caps;
 DROP TABLE IF EXISTS reconciliation_findings;
 DROP TABLE IF EXISTS reconciliation_runs;

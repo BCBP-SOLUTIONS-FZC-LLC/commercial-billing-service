@@ -61,7 +61,7 @@ The hooks cover formatting, lint and the guards. Run `make ci` (or the `/ci-loca
 ```
 cmd/
   server/              ← Composition root: config, pools, providers, audit, event bus, router, background loops, shutdown
-  jobs/                ← One binary, --job=<name>, the ten CronJobs of LLD §13.2
+  jobs/                ← One binary, --job=<name>, the eleven CronJobs of LLD §13.2
   migrate/             ← Helm pre-install/pre-upgrade hook: library schemas, then Billing's migrations
   certify/             ← Provider certification suite and release gate (not shipped in the image)
 internal/
@@ -72,7 +72,7 @@ internal/
                          EventEnqueuer, InboxRunner, AuditWriter, Tracer, Metrics, Logger
   bootstrap/           ← Composition shared by cmd/server, cmd/jobs and internal/certify
   config/              ← Every setting with its default and bounds (LLD §12)
-  certify/             ← cert-1.0 cases, throwaway database, evidence
+  certify/             ← cert-1.1 cases, throwaway database, evidence
   adapters/
     http/              ← Route table (routes.go), router, guards, idempotency, binding, OpenAPI generation
     webhook/           ← B-W1: verify, ledger insert, 200
@@ -220,7 +220,7 @@ For the full picture see [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`.claude/key-
 | Flows | `test/flows` (`-tags=integration`) | Yes | Every §8 flow with its failure branches |
 | Bus | `test/bus` (`-tags=integration`) | Yes (floci) | Framed publish, ordered delivery, dedup, DLQ |
 | Stripe | `test/stripemock` (`-tags=integration`) | Yes (stripe-mock) | The Stripe adapter |
-| Certification | `test/certify` (`-tags=integration`) | Yes | `cert-1.0` end to end |
+| Certification | `test/certify` (`-tags=integration`) | Yes | `cert-1.1` end to end |
 | End to end | `test/e2e` (`-tags=integration`) | Yes | The production router and middleware over HTTP on the real `Service` and Postgres 17; only outbound calls are faked (`test/testkit`) |
 | Helm | `test/helm` (`-tags=helm`) | No (helm) | Chart contract |
 

@@ -680,6 +680,40 @@ CREATE TABLE trial_addon_caps (
   record_version    bigint NOT NULL DEFAULT 1
 );
 
+-- ── §4.2.27 ── (rev 0.78, BL-OQ-32; Audit Log D-31)
+-- Append-only history of trial add-on cap changes: one row per B-O18 change
+-- (source operator, in the same transaction as its AL-5 entry) and one when a
+-- conversion removes an override (source conversion, back to the default
+-- cap; no audit entry). Survives conversion, unlike trial_addon_caps; the
+-- monthly report's override columns come from it.
+CREATE TABLE trial_addon_cap_history (
+  change_id             uuid PRIMARY KEY,
+  tenant_id             uuid   NOT NULL,
+  source                text   NOT NULL CHECK (source IN ('operator','conversion')),
+  old_max_packs         int    NOT NULL CHECK (old_max_packs BETWEEN 1 AND 10),
+  new_max_packs         int    NOT NULL CHECK (new_max_packs BETWEEN 1 AND 10),
+  old_max_amount_minor  bigint NOT NULL CHECK (old_max_amount_minor BETWEEN 1 AND 200000),  -- USD minor units (P-5e)
+  new_max_amount_minor  bigint NOT NULL CHECK (new_max_amount_minor BETWEEN 1 AND 200000),
+  reason                text   NOT NULL CHECK (length(reason) BETWEEN 1 AND 1000),       -- the operator's reason, or 'converted'
+  changed_by            uuid   NOT NULL,                  -- operator sub, or commercial-system (…00c1)
+  changed_at            timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_tach_changed ON trial_addon_cap_history (changed_at);
+
+-- ── §4.2.26 ── (rev 0.77, BL-OQ-32)
+-- The monthly trial add-on report (trial-cost review, P-4A), one row per
+-- calendar month (UTC), written once by the trial-addon-report CronJob and
+-- read by B-O19. Cross-tenant: billing_system only, like reconciliation_runs.
+-- The override metrics are not in it until Audit Log offers a cross-tenant
+-- read (AL-3).
+CREATE TABLE trial_addon_reports (
+  report_month  date PRIMARY KEY CHECK (extract(day FROM report_month) = 1),
+  generated_at  timestamptz NOT NULL DEFAULT now(),
+  row_count     int   NOT NULL CHECK (row_count >= 0),     -- tenant rows, totals excluded
+  totals        jsonb NOT NULL,                          -- per currency: the CSV's total rows
+  csv           text  NOT NULL                           -- B-O19's body (text/csv, RFC 4180)
+);
+
 -- ── §4.5 Triggers ──
 CREATE FUNCTION touch_row() RETURNS trigger AS $$
 BEGIN
@@ -877,6 +911,14 @@ CREATE POLICY tenant_isolation ON trial_addon_caps
 REVOKE ALL ON trial_addon_caps FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE, DELETE ON trial_addon_caps TO billing_app;
 GRANT SELECT ON trial_addon_caps TO admin_readonly;
+ALTER TABLE trial_addon_cap_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE trial_addon_cap_history FORCE  ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON trial_addon_cap_history
+  USING      (rls_check_tenant(tenant_id, 'trial_addon_cap_history'))
+  WITH CHECK (rls_check_tenant(tenant_id, 'trial_addon_cap_history'));
+REVOKE ALL ON trial_addon_cap_history FROM PUBLIC;
+GRANT SELECT, INSERT ON trial_addon_cap_history TO billing_app;   -- append-only
+GRANT SELECT ON trial_addon_cap_history TO admin_readonly;
 
 -- ── Grants (§4.1, §4.3): explicit, never assumed through ownership ──
 -- Global price book: billing_app reads; billing_system writes (B-O11, B-O12).
@@ -896,6 +938,12 @@ GRANT SELECT ON billing_accounts, subscriptions, subscription_items, invoices, c
   seat_change_schedules, plan_change_requests, seat_purchases, quota_addon_purchases,
   scheduled_emissions, idempotency_records, checkout_sessions, disputes TO billing_system;
 GRANT SELECT ON trial_addon_caps TO billing_system;
+-- The trial-addon-report CronJob (rev 0.77, BL-OQ-32) also reads refunds and
+-- invoice links across tenants, and writes the report as billing_system.
+GRANT SELECT ON refunds, invoice_links, trial_addon_cap_history TO billing_system;
+REVOKE ALL ON trial_addon_reports FROM PUBLIC;
+GRANT SELECT, INSERT ON trial_addon_reports TO billing_system;
+GRANT SELECT ON trial_addon_reports TO admin_readonly;
 
 GRANT USAGE, SELECT ON SEQUENCE subscription_status_history_id_seq TO billing_app;
 
@@ -1028,7 +1076,7 @@ GRANT SELECT, INSERT, UPDATE ON provider_certifications TO billing_system;
 -- internal/adapters/provider/manual must report exactly this version.
 INSERT INTO provider_certifications (provider, adapter_version, provider_api_version, suite_version, status,
   proration_mode, capabilities, results, certified_by)
-VALUES ('manual', '1.0.0+manual', NULL, 'cert-1.0', 'exempt', 'n/a', '{}'::jsonb, '[]'::jsonb,
+VALUES ('manual', '1.0.0+manual', NULL, 'cert-1.1', 'exempt', 'n/a', '{}'::jsonb, '[]'::jsonb,
   '00000000-0000-0000-0000-0000000000c1');
 
 -- ── §4.2.23 RLS on platform-audit's pending_audit_entries (library LLD §4.3; was 000005) ──

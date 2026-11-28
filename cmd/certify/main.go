@@ -1,7 +1,7 @@
 // Command certify is the provider certification tool (LLD §14.7, §19.6,
 // BIL-PROV-1..4).
 //
-//	certify run    — run the suite (cert-1.0) and write the record file and evidence
+//	certify run    — run the suite (cert-1.1) and write the record file and evidence
 //	certify submit — submit a test-mode record through B-O14 (pending_review)
 //	certify review — approve or reject it through B-O17 (a different PCI owner group member)
 //	certify check  — CI release gate: is <provider> <adapter_version> certified?
@@ -233,7 +233,7 @@ func cmdCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	fs.SetOutput(stderr)
 	suite := fs.String("suite", certify.SuiteVersion, "suite version (PROVIDER_CERT_SUITE_VERSION)")
 	if fs.Parse(args) != nil || fs.NArg() != 2 {
-		_, _ = fmt.Fprintln(stderr, "usage: certify check [--suite cert-1.0] <provider> <adapter_version>")
+		_, _ = fmt.Fprintln(stderr, "usage: certify check [--suite cert-1.1] <provider> <adapter_version>")
 		return exitUsage
 	}
 	dsn := os.Getenv("CERTIFY_CHECK_DSN")

@@ -334,14 +334,14 @@ groups:
           runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/blob/main/docs/runbooks/cronjob-not-succeeding.md
 
       - alert: BillingCronJobNotSucceeding
-        expr: time() - max by (job_name) (commercial_billing_cron_job_last_success_timestamp_seconds{service="commercial-billing",job_name=~"pii-minimisation|outbox-prune|processed-events-prune|idempotency-prune"}) > 93600
+        expr: time() - max by (job_name) (commercial_billing_cron_job_last_success_timestamp_seconds{service="commercial-billing",job_name=~"pii-minimisation|outbox-prune|processed-events-prune|idempotency-prune|trial-addon-report"}) > 93600
         labels:
           severity: sev3
           team: commercial
           cadence: "daily"
         annotations:
           summary: 'CronJob {{ $labels.job_name }} has not succeeded for {{ $value | humanizeDuration }}'
-          description: A daily retention job missed its run; tables grow or PII is kept past its window.
+          description: A daily job missed its run; tables grow, PII is kept past its window, or the monthly trial add-on report is late.
           runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/blob/main/docs/runbooks/cronjob-not-succeeding.md
 
   - name: commercial_billing.dependencies

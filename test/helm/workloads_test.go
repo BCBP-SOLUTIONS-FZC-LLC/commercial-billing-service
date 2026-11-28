@@ -81,7 +81,7 @@ func TestWorkloadLabelsAndSelectors(t *testing.T) {
 	for _, vf := range envFiles {
 		docs := render(t, vf)
 		pods := podTemplates(t, docs)
-		if len(pods["server"]) != 1 || len(pods["cronjob"]) != 10 || len(pods["migrate"]) != 1 {
+		if len(pods["server"]) != 1 || len(pods["cronjob"]) != 11 || len(pods["migrate"]) != 1 {
 			t.Fatalf("%s: pod templates by component: server %d, cronjob %d, migrate %d", vf, len(pods["server"]), len(pods["cronjob"]), len(pods["migrate"]))
 		}
 		for c, list := range pods {

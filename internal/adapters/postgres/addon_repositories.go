@@ -204,6 +204,17 @@ func (r *AddonRepository) DeleteTrialCap(ctx context.Context, tenantID string) e
 	})
 }
 
+// AppendTrialCapChange implements port.TrialCapRepo (append-only).
+func (r *AddonRepository) AppendTrialCapChange(ctx context.Context, c domain.TrialCapChange) error {
+	return inTx(ctx, r.pool, func(q querier) error {
+		_, err := q.Exec(ctx, `INSERT INTO trial_addon_cap_history (change_id, tenant_id, source, old_max_packs, new_max_packs,
+			old_max_amount_minor, new_max_amount_minor, reason, changed_by, changed_at)
+			VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9::uuid, $10)`, c.ChangeID, c.TenantID, c.Source, c.OldMaxPacks, c.NewMaxPacks,
+			c.OldMaxAmountMinor, c.NewMaxAmountMinor, c.Reason, c.ChangedBy, c.ChangedAt)
+		return err
+	})
+}
+
 // keyTaken maps a unique violation on a (tenant_id, idempotency_key)
 // constraint to port.ErrIdempotencyKeyTaken (§9.2: one row per key).
 func keyTaken(err error, constraint string) error {

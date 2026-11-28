@@ -51,8 +51,11 @@ type Env struct {
 	// Prices are the provider price ids the run created, by plan.
 	Prices    map[domain.PlanCode]string
 	TokenPack string
-	RunStart  time.Time
-	Log       port.Logger
+	// TokenPackPrice is the token pack's one-off USD price; ForeignPrice is a
+	// monthly price in ForeignCurrency (cert-1.1 currency_independence).
+	TokenPackPrice, ForeignPrice string
+	RunStart                     time.Time
+	Log                          port.Logger
 }
 
 // Stateful reports whether cases can assert provider state (test mode).

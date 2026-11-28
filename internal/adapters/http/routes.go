@@ -356,4 +356,27 @@ var operatorRoutes = []routeDef{
 		}
 		return a.Operator.SetTrialAddonCap(c.Request.Context(), w, t, r)
 	})),
+	route("B-O19", mGet, op+"/billing/reports/trial-addons", idemNone, trialAddonReport),
+}
+
+// trialAddonReport is B-O19 (rev 0.77): the stored month as text/csv.
+var trialAddonReport = handlerFactory{status: http.StatusOK, media: "text/csv", make: trialAddonReportHandler}
+
+func trialAddonReportHandler(a *APIConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var q app.TrialAddonReportQuery
+		if err := bindQuery(c, &q); err != nil {
+			writeError(c, err)
+			return
+		}
+		f, err := a.Operator.GetTrialAddonReport(c.Request.Context(), caller(c), q.Month)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		c.Header("Content-Disposition", `attachment; filename="trial-addon-report-`+f.Month+`.csv"`)
+		c.Header("Last-Modified", f.GeneratedAt.Format(http.TimeFormat))
+		c.Data(http.StatusOK, "text/csv; charset=utf-8; header=present", f.CSV)
+	}
 }

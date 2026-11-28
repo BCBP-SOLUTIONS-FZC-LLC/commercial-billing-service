@@ -106,7 +106,7 @@ help:
 	@echo "Deployment checks"
 	@echo "  make helm-check        - helm lint + kubeconform + promtool + chart contract tests (CI 'Helm check' job)"
 	@echo "  make check-first-deploy ENV=<env> - LLD §19.1 first-deployment order (read-only)"
-	@echo "  make certify-rehearsal - cert-1.0 provider certification suite against stripe-mock"
+	@echo "  make certify-rehearsal - cert-1.1 provider certification suite against stripe-mock"
 	@echo "  make certify-adapter-version - print the Stripe adapter version certification is bound to"
 	@echo "  make testclock         - Stripe Test Clock rehearsal against staging"
 	@echo ""
@@ -421,7 +421,7 @@ check-first-deploy: ## Check the LLD §19.1 first-deployment order for ENV (read
 	bash scripts/check-first-deploy.sh $(ENV)
 
 .PHONY: certify-rehearsal
-certify-rehearsal: ## Run the cert-1.0 suite against stripe-mock and a throwaway Postgres (LLD §14.7)
+certify-rehearsal: ## Run the cert-1.1 suite against stripe-mock and a throwaway Postgres (LLD §14.7)
 	$(GO) test -tags=integration -count=1 ./test/certify/
 
 # certify-adapter-version: the version a certification record must exist for

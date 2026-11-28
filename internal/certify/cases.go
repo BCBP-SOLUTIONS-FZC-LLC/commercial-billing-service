@@ -16,7 +16,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/domain"
 )
 
-// Cases returns the cert-1.0 suite for a provider declaring proration mode
+// Cases returns the cert-1.1 suite for a provider declaring proration mode
 // prorationMode: every required case of domain.CertSuite, the proration
 // case of that mode, and the optional (recorded) groups.
 func Cases(prorationMode port.ProrationMode) []Case {
@@ -50,6 +50,7 @@ func Cases(prorationMode port.ProrationMode) []Case {
 		"one_off_charges/off_session":                     caseOffSession,
 		"one_off_charges/three_d_secure":                  caseThreeDS,
 		"one_off_charges/decline":                         caseDecline,
+		"one_off_charges/currency_independence":           caseCurrencyIndependence,
 		"proration/preview_equals_charge":                 caseProrationNative,
 		"proration/calculator_charged":                    caseProrationFallback,
 		"collection_pause/pause_and_resume":               caseCollectionPause,
@@ -835,6 +836,49 @@ func caseDecline(ctx context.Context, e *Env) (Evidence, error) {
 		return ev, fmt.Errorf("want 402 PAYMENT_DECLINED, got %v", err)
 	}
 	return ev, nil
+}
+
+// ForeignCurrency and ForeignAmountMinor are the second currency of
+// currency_independence: AED, the platform's other launch currency.
+const (
+	ForeignCurrency    = "AED"
+	ForeignAmountMinor = 25300
+)
+
+// caseCurrencyIndependence (cert-1.1, LLD §14.7 rev 0.77, HLD v0.69 P-5e):
+// a trial tenant's first token pack creates the provider customer and pays
+// a one-off invoice in DEFAULT_CURRENCY (USD); the conversion later
+// subscribes the same customer in the account's currency. The provider
+// must accept the second currency on that customer. stripe-mock does not
+// enforce currency rules, so only test mode proves it.
+func caseCurrencyIndependence(ctx context.Context, e *Env) (Evidence, error) {
+	tenant := uuid.NewString()
+	key := "certcur:" + tenant
+	ev := Evidence{"tenant_id": tenant, "one_off_currency": "USD", "subscription_currency": ForeignCurrency}
+	cust, err := e.Provider.EnsureCustomer(ctx, port.CustomerInput{TenantID: tenant, Currency: "USD", Country: "AE"}, key+":customer")
+	if err != nil {
+		return ev, fmt.Errorf("customer: %w", err)
+	}
+	ev["customer"] = cust.ProviderCustomerID
+	if err := e.Provider.AttachDefaultPaymentMethod(ctx, cust, "pm_card_visa", key+":pm"); err != nil {
+		return ev, fmt.Errorf("payment method: %w", err)
+	}
+	ch, err := e.Provider.ChargeOneOff(ctx, port.OneOffCharge{Customer: cust, PriceRef: e.TokenPackPrice, Quantity: 1,
+		Amount: domain.Money{AmountMinor: 4900, Currency: "USD"}, Description: "certification currency_independence pack"}, key+":pack")
+	if err != nil {
+		return ev, fmt.Errorf("one-off USD charge: %w", err)
+	}
+	ev["one_off_invoice"], ev["one_off_status"] = ch.Invoice.ProviderInvoiceID, string(ch.Outcome.Status)
+	if err := expect("one-off status", ch.Outcome.Status, port.PaymentPaid); err != nil {
+		return ev, err
+	}
+	sub, err := e.Provider.CreateSubscription(ctx, port.SubscriptionInput{Customer: cust, PriceRef: e.ForeignPrice, Quantity: 1,
+		Currency: ForeignCurrency, DefaultPaymentMethod: "pm_card_visa"}, key+":sub")
+	if err != nil {
+		return ev, fmt.Errorf("%s subscription on the same customer: %w", ForeignCurrency, err)
+	}
+	ev["subscription"], ev["subscription_status"] = sub.Ref.ProviderSubscriptionID, string(sub.Outcome.Status)
+	return ev, expect("subscription payment", sub.Outcome.Status, port.PaymentPaid)
 }
 
 // ── proration ────────────────────────────────────────────────────────────

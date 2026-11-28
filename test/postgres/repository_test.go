@@ -227,11 +227,11 @@ func TestPriceAndCertificationRepositories(t *testing.T) {
 	if _, ok, _ := prices.PriceAt(ctx, domain.PlanPro, domain.IntervalMonth, "AED", "manual", time.Now()); ok {
 		t.Fatal("no AED row in the seed")
 	}
-	c, ok, err := certs.Enabling(ctx, "manual", "1.0.0+manual", "cert-1.0")
+	c, ok, err := certs.Enabling(ctx, "manual", "1.0.0+manual", "cert-1.1")
 	if err != nil || !ok || !c.Status.Enables() {
 		t.Fatalf("manual exempt: %+v ok=%v err=%v", c, ok, err)
 	}
-	if _, ok, _ := certs.Enabling(ctx, "stripe", "1.0.0+stripeapi.x", "cert-1.0"); ok {
+	if _, ok, _ := certs.Enabling(ctx, "stripe", "1.0.0+stripeapi.x", "cert-1.1"); ok {
 		t.Fatal("uncertified stripe must not be enabled (BIL-PROV-1)")
 	}
 	if _, ok, _ := certs.Enabling(ctx, "manual", "1.0.0+manual", "cert-2.0"); ok {

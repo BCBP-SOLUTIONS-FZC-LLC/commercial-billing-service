@@ -13,7 +13,7 @@ Each run of `jobs --job=<name>` pushes its metrics to the Pushgateway under `job
 | `seat-renewal`, `downgrade-apply` | every 15 min | 45 min |
 | `seat-projection-check` | :07, :37 | 90 min |
 | `renewal-repricing` | hourly | 3 h |
-| `pii-minimisation`, `outbox-prune`, `processed-events-prune`, `idempotency-prune` | daily | 26 h |
+| `pii-minimisation`, `outbox-prune`, `processed-events-prune`, `idempotency-prune`, `trial-addon-report` | daily | 26 h |
 
 1. Did it run? `kubectl -n billing get jobs,cronjobs`; `concurrencyPolicy: Forbid` skips a run while the previous one still runs, and `startingDeadlineSeconds` drops missed starts.
 2. Why did it fail? `kubectl -n billing logs job/<job>`: `job run failed` / `job setup failed` (configuration, database, provider registry).

@@ -6,6 +6,23 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Changed (2026-11-29 — LLD rev 0.78: override history in Billing)
+
+- Audit Log declined AL-3 (D-31), so the trial add-on report's override columns now come from Billing. New append-only tenant table `trial_addon_cap_history` (RLS; `billing_app` `SELECT, INSERT`): B-O18 appends a row in the same transaction as its AL-5 entry; a conversion that removes an override appends one (`source = conversion`, back to the default, no audit entry: PF-3).
+- The report gains `override_changes`, `override_cap_added_minor` and `overrides_removed_at_conversion`; the totals add `override_tenants`.
+- Entitlements' reply (PRs #10 `cd1dd22`, #11 `abbe61b`, LLD 1.27; not released): T-1 done (an add-on event for a purged tenant is acked, and a purchase's pack forfeited, on Core's `TENANT_NOT_FOUND` only), T-2 docs. No contract change; the vendored Entitlements pin is `abbe61b`, and trial purchases need Entitlements `abbe61b` or later. No Billing code change.
+- Audit Log released `v0.4.0` (tag on `0678f22`); its `api/taxonomy.json` is identical to the vendored copy, so the recorded pin is now `v0.4.0`. Not deployed anywhere, so `FEATURE_TRIAL_CAP_OVERRIDE` stays `false`.
+
+### Added (2026-11-29 — LLD rev 0.77: Billing's own open items B-1 to B-3)
+
+- **B-1, BL-OQ-32: monthly trial add-on report.** New CronJob `trial-addon-report` (`0 6 * * *`) stores the previous calendar month (UTC) once in the new table `trial_addon_reports` (billing_system only), with one `commercial.cross_tenant_job.ran` entry. New operator route **B-O19** `GET /api/v1/operator/billing/reports/trial-addons?month=YYYY-MM` returns it as `text/csv`; new error `404 REPORT_NOT_FOUND`. Per tenant and currency: confirmed trial purchases (count, packs, tokens, amount), purchases not completed, refunds, disputes opened, chargebacks lost, conversion and lifecycle; then a total row per currency. `billing_system` gains `SELECT` on `refunds` and `invoice_links`. The override metrics wait for Audit Log's cross-tenant read (AL-3). Helm: CronJob schedule, B-O19 in the operator `HTTPRoute`, `trial-addon-report` in the daily `BillingCronJobNotSucceeding` rule.
+- **B-3: certification suite `cert-1.1`.** Adds the required case `one_off_charges/currency_independence` (a one-off USD invoice, then an AED subscription on the same customer); 31 required cases. `PROVIDER_CERT_SUITE_VERSION` defaults to `cert-1.1`; the `manual` exempt record is written for `cert-1.1`. `cert-1.0` stays defined.
+
+### Changed (2026-11-29 — LLD rev 0.77)
+
+- **B-2:** the vendored Audit Log taxonomy is at `61e112c` (PR #29, `billing.trial_addon_cap.changed`), and the contract test's `awaitingAuditTaxonomy` exception is removed. `FEATURE_TRIAL_CAP_OVERRIDE` still waits for Audit Log `v0.4.0` to be deployed.
+- 47 endpoint ids (B-O1 to B-O19), eleven CronJobs, everywhere they are listed.
+
 ### Changed (2026-11-29 — LLD rev 0.76: Entitlements' reply on trial token add-ons)
 
 - An expired trial sees `ineligible_reason: not_active` (Entitlements' reason); `trial_inactive` only before Entitlements PRs #8 and #9 are deployed. Packs of an unconverted trial are forfeited at IAM's purge (Entitlements E-9). No purchase is granted after offboarding (BL-OQ-31, EN-3a).

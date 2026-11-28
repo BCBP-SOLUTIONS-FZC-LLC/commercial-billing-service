@@ -31,7 +31,7 @@ import (
 // buildVersion is injected with -ldflags at build time.
 var buildVersion = "dev"
 
-// Jobs is the authoritative list from LLD §13.2 (ten CronJobs).
+// Jobs is the authoritative list from LLD §13.2 (eleven CronJobs).
 var Jobs = map[string]string{
 	"saga-sweeper":           "* * * * *",
 	"seat-renewal":           "*/15 * * * *",
@@ -43,6 +43,7 @@ var Jobs = map[string]string{
 	"processed-events-prune": "0 4 * * *",
 	"renewal-repricing":      "20 * * * *",
 	"idempotency-prune":      "30 4 * * *",
+	"trial-addon-report":     "0 6 * * *",
 }
 
 // Exit statuses.
@@ -75,6 +76,7 @@ var runners = map[string]func(ctx context.Context, d deps) (app.JobResult, error
 	"pii-minimisation":      func(ctx context.Context, d deps) (app.JobResult, error) { return d.svc.MinimisePII(ctx) },
 	"renewal-repricing":     func(ctx context.Context, d deps) (app.JobResult, error) { return d.svc.RunRepricing(ctx) },
 	"idempotency-prune":     func(ctx context.Context, d deps) (app.JobResult, error) { return d.svc.PruneIdempotency(ctx) },
+	"trial-addon-report":    func(ctx context.Context, d deps) (app.JobResult, error) { return d.svc.RunTrialAddonReport(ctx) },
 	"outbox-prune": func(ctx context.Context, d deps) (app.JobResult, error) {
 		n, err := d.pruneOutbox(ctx, time.Duration(d.cfg.OutboxRetentionDays)*24*time.Hour)
 		return app.JobResult{Handled: int(n)}, err

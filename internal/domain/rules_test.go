@@ -63,7 +63,7 @@ func TestErrorCatalogueMatchesLLD(t *testing.T) {
 		400: {ErrValidation, ErrTenantMismatch, ErrInvalidSignature},
 		402: {ErrPaymentDeclined, ErrPaymentActionRequired},
 		403: {ErrInsufficientPermission, ErrInsufficientRole},
-		404: {ErrSubscriptionNotFound, ErrPurchaseNotFound, ErrInvoiceNotFound, ErrSagaNotFound, ErrScheduleNotFound, ErrPlanChangeNotFound, ErrRunNotFound, ErrLedgerEventNotFound, ErrCertificationNotFound},
+		404: {ErrSubscriptionNotFound, ErrPurchaseNotFound, ErrInvoiceNotFound, ErrSagaNotFound, ErrScheduleNotFound, ErrPlanChangeNotFound, ErrRunNotFound, ErrReportNotFound, ErrLedgerEventNotFound, ErrCertificationNotFound},
 		409: {ErrSubscriptionAlreadyExists, ErrSubscriptionRequired, ErrSubscriptionNotActive, ErrSubscriptionNotLapsed, ErrSubscriptionEnding, ErrAccountClosed, ErrCollectionPaused, ErrInvoiceNotHeld, ErrPlanChangeBlocked, ErrPlanChangePending, ErrSamePlan, ErrTenantNotKnownToIAM, ErrSeatPurchaseInProgress, ErrPreviewStale, ErrScheduleBeingApplied, ErrScheduleAlreadyApplied, ErrAddonNotEligible, ErrAddonNotAvailable, ErrAddonCapReached, ErrPurchaseNotAwaitingPayment, ErrProviderOperationUnsupported, ErrInvoiceNotFinalised, ErrOptimisticLockConflict, ErrConcurrentUpdate, ErrRequestInProgress, ErrRevertWindowExpired, ErrSagaAlreadyConfirmed, ErrReconciliationRunning, ErrPriceOverlap, ErrCertificationExists, ErrCertificationNotActive, ErrCertificationNotPending},
 		410: {ErrChargeExpired, ErrPreviewExpired},
 		413: {ErrPayloadTooLarge},

@@ -43,12 +43,14 @@ var summaries = map[string]string{
 	"B-O14": "Record a certification run produced by cmd/certify", "B-O15": "Revoke a certification",
 	"B-O16": "Finalise or void a draft held during a collection pause", "B-O17": "Approve or reject a submitted certification run (pci_owner_reviewer)",
 	"B-O18": "Raise a trial tenant's token add-on cap (FEATURE_TRIAL_CAP_OVERRIDE; mandatory reason)",
+	"B-O19": "Monthly trial add-on report as CSV (BL-OQ-32)",
 }
 
 // queryTypes are the routes with query parameters.
 var queryTypes = map[string]reflect.Type{
 	"B-P9": typeOf[app.Page](), "B-P22": typeOf[app.Page](), "B-P24": typeOf[app.Page](),
 	"B-P17": typeOf[app.InvoiceFilter](), "B-O4": typeOf[app.InvoiceFilter](),
+	"B-O19": typeOf[app.TrialAddonReportQuery](),
 }
 
 type obj = map[string]any
@@ -125,6 +127,8 @@ func (g *schemaGen) operation(d routeDef, pathNames []string) obj {
 	switch {
 	case d.handler.status == http.StatusFound:
 		ok["headers"] = obj{"Location": obj{"schema": obj{"type": "string", "format": "uri"}}}
+	case d.handler.media != "":
+		ok["content"] = obj{d.handler.media: obj{"schema": obj{"type": "string"}}}
 	case d.handler.res != nil:
 		ok["content"] = obj{"application/json": obj{"schema": g.schema(d.handler.res)}}
 	}
@@ -166,7 +170,7 @@ func (g *schemaGen) queryParams(t reflect.Type) []any {
 		}
 		s := g.schema(f.Type)
 		applyBinding(s, f.Tag.Get("binding"))
-		out = append(out, obj{"name": name, "in": "query", "required": false, "schema": s})
+		out = append(out, obj{"name": name, "in": "query", "required": strings.Contains(","+f.Tag.Get("binding")+",", ",required,"), "schema": s})
 	}
 	return out
 }

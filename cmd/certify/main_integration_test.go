@@ -92,7 +92,7 @@ func TestRunAgainstStripeMock(t *testing.T) {
 		if got := run([]string{"run", "--target", "stripe-mock", "--out", out, "--evidence-dir", ev}, &stdout, &stderr); got != exitOK {
 			t.Fatalf("exit %d\n%s\n%s", got, stdout.String(), stderr.String())
 		}
-		if strings.Contains(stdout.String(), "FAIL ") || !strings.Contains(stdout.String(), "31 cases, 0 failed") ||
+		if strings.Contains(stdout.String(), "FAIL ") || !strings.Contains(stdout.String(), "32 cases, 0 failed") ||
 			!strings.Contains(stdout.String(), "the record is not submittable") {
 			t.Errorf("stdout:\n%s", stdout.String())
 		}
@@ -101,7 +101,7 @@ func TestRunAgainstStripeMock(t *testing.T) {
 			t.Fatal(err)
 		}
 		var rec certify.Record
-		if err := json.Unmarshal(b, &rec); err != nil || rec.ProviderAccountRef != certify.MockAccountRef || len(rec.Results) != 31 {
+		if err := json.Unmarshal(b, &rec); err != nil || rec.ProviderAccountRef != certify.MockAccountRef || len(rec.Results) != 32 {
 			t.Fatalf("record %+v %v", rec, err)
 		}
 		if _, err := os.Stat(filepath.Join(ev, "stripe")); err != nil {
@@ -188,5 +188,5 @@ func TestCheckGate(t *testing.T) {
 	if _, err := env.Svc.ReviewCertification(ctx, reviewer, v.ID, app.ReviewRequest{Decision: "approve", Reason: "evidence reviewed by a second member"}); err != nil {
 		t.Fatal(err)
 	}
-	check(exitOK, "certified: stripe "+version+" (cert-1.0)")
+	check(exitOK, "certified: stripe "+version+" (cert-1.1)")
 }

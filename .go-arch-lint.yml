@@ -121,7 +121,7 @@ components:
   certify:
     in: internal/certify/**
 
-  # Composition roots: commercial-billing (server), jobs (the ten CronJobs),
+  # Composition roots: commercial-billing (server), jobs (the eleven CronJobs),
   # migrate, certify (not shipped in the image).
   cmd:
     in:
