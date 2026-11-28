@@ -311,7 +311,7 @@ func LoadFromFor(getenv func(string) string, b Binary) (Config, []Problem) {
 	if !contains(c.EnabledPaymentProviders, c.DefaultPaymentProvider) {
 		l.fail("DEFAULT_PAYMENT_PROVIDER", "must be in ENABLED_PAYMENT_PROVIDERS")
 	}
-	c.ProviderCertSuiteVersion = l.str("PROVIDER_CERT_SUITE_VERSION", "cert-1.0")
+	c.ProviderCertSuiteVersion = l.str("PROVIDER_CERT_SUITE_VERSION", "cert-1.1")
 	c.ProviderRegistryRefresh = l.durIn("PROVIDER_REGISTRY_REFRESH", 60*time.Second, 10*time.Second, 10*time.Minute)
 	c.DefaultCurrency = strings.ToUpper(l.str("DEFAULT_CURRENCY", "USD"))
 	if len(c.DefaultCurrency) != 3 {

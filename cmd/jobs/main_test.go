@@ -9,8 +9,9 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/app"
 )
 
-// The CronJob list is LLD §13.2: ten jobs, including pii-minimisation
-// (BIL-OPS-9) and renewal-repricing (BIL-SUB-8).
+// The CronJob list is LLD §13.2: eleven jobs, including pii-minimisation
+// (BIL-OPS-9), renewal-repricing (BIL-SUB-8) and trial-addon-report
+// (BL-OQ-32, rev 0.77).
 func TestJobListMatchesLLD(t *testing.T) {
 	want := map[string]string{
 		"saga-sweeper":           "* * * * *",
@@ -23,6 +24,7 @@ func TestJobListMatchesLLD(t *testing.T) {
 		"processed-events-prune": "0 4 * * *",
 		"renewal-repricing":      "20 * * * *",
 		"idempotency-prune":      "30 4 * * *",
+		"trial-addon-report":     "0 6 * * *",
 	}
 	if len(Jobs) != len(want) {
 		t.Fatalf("got %d jobs, want %d", len(Jobs), len(want))

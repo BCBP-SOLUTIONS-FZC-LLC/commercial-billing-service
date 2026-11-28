@@ -73,6 +73,7 @@ type Service struct {
 	Money         port.MoneyRepo
 	Admin         port.AdminRepo
 	Recon         port.ReconRepo
+	Reports       port.ReportRepo // trial add-on report (BL-OQ-32, rev 0.77)
 	Ledger        port.LedgerReader
 	LedgerStore   port.LedgerRepo // reconciliation repairs (§8.13)
 	Entitlements  port.EntitlementsReader

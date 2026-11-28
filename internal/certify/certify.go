@@ -26,7 +26,7 @@ import (
 )
 
 // SuiteVersion is the version this binary implements (§14.7).
-const SuiteVersion = "cert-1.0"
+const SuiteVersion = "cert-1.1"
 
 // Options configure one run.
 type Options struct {
@@ -143,7 +143,12 @@ func seedPriceBook(ctx context.Context, e *Env, api StripeAPI) error {
 	if err != nil {
 		return err
 	}
-	e.TokenPack = "certify_1m"
+	// currency_independence (cert-1.1): a monthly price in a second currency,
+	// used on the provider only (no price book row).
+	if e.ForeignPrice, err = api.CreatePrice(ctx, "certify pro "+ForeignCurrency, ForeignAmountMinor, ForeignCurrency, "month"); err != nil {
+		return err
+	}
+	e.TokenPack, e.TokenPackPrice = "certify_1m", pack
 	return e.DB.Exec(ctx, `INSERT INTO token_packs (pack_code, tokens, currency, amount_minor, provider, provider_price_id, effective_from, created_by, reason)
 		VALUES ($1, 1000000, 'USD', 4900, 'stripe', $2, now() - interval '1 day', $3, 'certification run token pack')`,
 		e.TokenPack, pack, domain.CommercialSystemPrincipal)

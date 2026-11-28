@@ -715,6 +715,18 @@ type TrialAddonCapView struct {
 	SetAt           time.Time `json:"set_at"`
 }
 
+// TrialAddonReportQuery is B-O19's query (rev 0.77).
+type TrialAddonReportQuery struct {
+	Month string `form:"month" binding:"required,len=7"` // YYYY-MM, a stored month (UTC)
+}
+
+// TrialAddonReportFile is B-O19's 200: the stored CSV of one month.
+type TrialAddonReportFile struct {
+	Month       string
+	GeneratedAt time.Time
+	CSV         []byte
+}
+
 // OperatorAPI is the operator route surface (§5.4.4). Every call is made
 // after RequirePlatformOperator; actor = Caller.UserID.
 type OperatorAPI interface {
@@ -736,4 +748,5 @@ type OperatorAPI interface {
 	DisposeHeldInvoice(ctx context.Context, c Caller, tenantID, invoiceID string, r DispositionRequest) (DispositionResult, error) // B-O16
 	ReviewCertification(ctx context.Context, c Caller, id string, r ReviewRequest) (CertificationView, error)                      // B-O17
 	SetTrialAddonCap(ctx context.Context, c Caller, tenantID string, r TrialAddonCapRequest) (TrialAddonCapView, error)            // B-O18
+	GetTrialAddonReport(ctx context.Context, c Caller, month string) (TrialAddonReportFile, error)                                 // B-O19
 }

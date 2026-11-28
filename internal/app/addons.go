@@ -761,6 +761,13 @@ func (s *Service) SetTrialAddonCap(ctx context.Context, c Caller, tenantID strin
 		if err != nil {
 			return err
 		}
+		// The report's override history (§4.2.27, rev 0.78; Audit Log D-31):
+		// the same facts as the AL-5 entry below, in the same transaction.
+		if err := s.Addons.AppendTrialCapChange(ctx, domain.TrialCapChange{ChangeID: newID(), TenantID: tenantID, Source: domain.TrialCapSourceOperator,
+			OldMaxPacks: old.MaxPacks, NewMaxPacks: saved.MaxPacks, OldMaxAmountMinor: old.MaxAmountMinor, NewMaxAmountMinor: saved.MaxAmountMinor,
+			Reason: r.Reason, ChangedBy: c.UserID, ChangedAt: now}); err != nil {
+			return err
+		}
 		used, err := s.Addons.TrialUsage(ctx, tenantID)
 		if err != nil {
 			return err

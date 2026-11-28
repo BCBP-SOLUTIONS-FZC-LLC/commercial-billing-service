@@ -69,7 +69,7 @@ func NewService(cfg config.Config, reg *provider.Registry, appPool, sysPool *pgc
 		SeatPurchases: pgadapter.NewSeatPurchaseRepository(appPool), Schedules: pgadapter.NewScheduleRepository(appPool, sysPool),
 		FollowUps: pgadapter.NewFollowUpRepository(sysPool), Addons: pgadapter.NewAddonRepository(appPool), Money: pgadapter.NewMoneyRepository(appPool),
 		Admin: pgadapter.NewAdminRepository(sysPool),
-		Recon: pgadapter.NewReconRepository(sysPool), Ledger: pgadapter.NewLedgerRepository(sysPool),
+		Recon: pgadapter.NewReconRepository(sysPool), Reports: pgadapter.NewReportRepository(sysPool), Ledger: pgadapter.NewLedgerRepository(sysPool),
 		Sagas: pgadapter.NewSagaRepository(appPool, sysPool), Emissions: pgadapter.NewEmissionRepository(appPool, sysPool),
 		Jobs: pgadapter.NewJobRepository(appPool, sysPool), Customers: pgadapter.NewSystemRepository(sysPool),
 		LedgerStore: pgadapter.NewLedgerRepository(sysPool), Metrics: metrics,

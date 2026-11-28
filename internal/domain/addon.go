@@ -124,6 +124,21 @@ type TrialAddonCap struct {
 	RecordVersion  int64
 }
 
+// Trial cap change sources (trial_addon_cap_history, §4.2.27, rev 0.78).
+const (
+	TrialCapSourceOperator   = "operator"   // B-O18
+	TrialCapSourceConversion = "conversion" // override removed when the conversion is confirmed
+)
+
+// TrialCapChange is one trial_addon_cap_history row: an append-only record
+// of a cap change, kept after conversion for the monthly report (BL-OQ-32).
+type TrialCapChange struct {
+	ChangeID, TenantID, Source, Reason, ChangedBy string
+	OldMaxPacks, NewMaxPacks                      int
+	OldMaxAmountMinor, NewMaxAmountMinor          int64
+	ChangedAt                                     time.Time
+}
+
 // DefaultTrialAddonCap is the cap in force without an override.
 func DefaultTrialAddonCap(tenantID string) TrialAddonCap {
 	return TrialAddonCap{TenantID: tenantID, MaxPacks: TrialCapDefaultPacks, MaxAmountMinor: TrialCapDefaultAmountMinor}

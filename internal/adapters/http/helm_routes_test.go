@@ -7,7 +7,7 @@ import (
 )
 
 // The chart's operator HTTPRoute list (deploy/helm/values.yaml) is the
-// route catalogue's operator routes, B-O1 to B-O17 (§13.1, BL-OQ-9).
+// route catalogue's operator routes, B-O1 to B-O19 (§13.1, BL-OQ-9).
 func TestHelmOperatorRoutes(t *testing.T) {
 	b, err := os.ReadFile("../../../deploy/helm/values.yaml")
 	if err != nil {

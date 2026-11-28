@@ -254,7 +254,7 @@ func TestGatesOff(t *testing.T) {
 	}
 }
 
-// §13.2: ten CronJobs whose names and schedules are cmd/jobs'.
+// §13.2: eleven CronJobs whose names and schedules are cmd/jobs'.
 func TestCronJobsMatchJobsBinary(t *testing.T) {
 	src, err := os.ReadFile("../../cmd/jobs/main.go")
 	if err != nil {
@@ -264,7 +264,7 @@ func TestCronJobsMatchJobsBinary(t *testing.T) {
 	for _, m := range regexp.MustCompile(`"([a-z-]+)":\s+"([0-9*/, ]+)",`).FindAllStringSubmatch(string(src), -1) {
 		want[m[1]] = m[2]
 	}
-	if len(want) != 10 {
+	if len(want) != 11 {
 		t.Fatalf("parsed %d jobs from cmd/jobs", len(want))
 	}
 	docs := render(t, "values-prod.yaml")
@@ -300,8 +300,8 @@ func TestRoutes(t *testing.T) {
 		t.Fatal("operator HTTPRoute missing")
 	}
 	matches := get(op, "spec", "rules", 0, "matches").([]any)
-	if len(matches) != 18 {
-		t.Fatalf("operator matches %d, want 18 (B-O1 to B-O18)", len(matches))
+	if len(matches) != 19 {
+		t.Fatalf("operator matches %d, want 19 (B-O1 to B-O19)", len(matches))
 	}
 	wh := find(docs, "HTTPRoute", "commercial-billing-webhook")
 	if get(wh, "spec", "rules", 0, "matches", 0, "path", "value") != "/api/v1/webhooks/stripe" {

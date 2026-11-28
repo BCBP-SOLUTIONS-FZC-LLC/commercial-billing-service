@@ -2651,6 +2651,48 @@
         ]
       }
     },
+    "/api/v1/operator/billing/reports/trial-addons": {
+      "get": {
+        "description": "Requires `platform_operator` (BIL-AUTH-2, BIL-AUTH-6).",
+        "operationId": "B-O19",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 problem (§17)"
+          }
+        },
+        "summary": "B-O19 — Monthly trial add-on report as CSV (BL-OQ-32)",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
     "/api/v1/operator/billing/token-packs": {
       "post": {
         "description": "Requires `platform_operator` (BIL-AUTH-2, BIL-AUTH-6).",

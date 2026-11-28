@@ -121,17 +121,29 @@ func TestRLSWithCheck(t *testing.T) {
 	}
 }
 
-// §14.5: billing_app has no access to the ledger or reconciliation tables;
-// the price book is read-only for it; billing_system can write them.
+// §14.5: billing_app has no access to the ledger, reconciliation or trial
+// add-on report tables; the price book is read-only for it; billing_system
+// can write them, and reads refunds and invoice links for the report (rev 0.77).
 func TestBIL_RLS_3_RoleGrants(t *testing.T) {
 	ctx := context.Background()
-	for _, tbl := range []string{"payment_event_ledger", "reconciliation_runs", "reconciliation_findings"} {
+	for _, tbl := range []string{"refunds", "invoice_links"} {
+		if _, err := count(ctx, systemPool, fmt.Sprintf(`SELECT count(*) FROM %s`, tbl)); err != nil {
+			t.Errorf("billing_system reading %s: %v", tbl, err)
+		}
+	}
+	for _, tbl := range []string{"payment_event_ledger", "reconciliation_runs", "reconciliation_findings", "trial_addon_reports"} {
 		_, err := count(ctx, appPool, fmt.Sprintf(`SELECT count(*) FROM %s`, tbl))
 		if errCode(err) != "42501" {
 			t.Errorf("billing_app reading %s: want 42501, got %v", tbl, err)
 		}
 		if _, err := count(ctx, systemPool, fmt.Sprintf(`SELECT count(*) FROM %s`, tbl)); err != nil {
 			t.Errorf("billing_system reading %s: %v", tbl, err)
+		}
+	}
+	// trial_addon_cap_history is append-only for billing_app (rev 0.78).
+	for _, q := range []string{`UPDATE trial_addon_cap_history SET reason = 'x'`, `DELETE FROM trial_addon_cap_history`} {
+		if err := exec(ctx, appPool, q); errCode(err) != "42501" {
+			t.Errorf("billing_app %s: want 42501, got %v", q, err)
 		}
 	}
 	if n, err := count(ctx, appPool, `SELECT count(*) FROM plan_prices`); err != nil || n == 0 {
@@ -145,7 +157,7 @@ func TestBIL_RLS_3_RoleGrants(t *testing.T) {
 		t.Errorf("billing_app reads provider_certifications: %d %v", n, err)
 	}
 	err = exec(ctx, appPool, `INSERT INTO provider_certifications (provider, adapter_version, suite_version, status, proration_mode, capabilities, results, certified_by)
-		VALUES ('stripe', 'x', 'cert-1.0', 'pending_review', 'native', '{}', '[]', $1)`, newID())
+		VALUES ('stripe', 'x', 'cert-1.1', 'pending_review', 'native', '{}', '[]', $1)`, newID())
 	if errCode(err) != "42501" {
 		t.Errorf("billing_app writing provider_certifications: want 42501, got %v", err)
 	}

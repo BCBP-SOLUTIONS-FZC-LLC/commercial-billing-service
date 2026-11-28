@@ -1,6 +1,6 @@
 //go:build integration
 
-// Package certify_test runs the cert-1.0 suite against stripe-mock and a
+// Package certify_test runs the cert-1.1 suite against stripe-mock and a
 // throwaway Postgres (Phase 8 "done when": the suite passes against
 // stripe-mock locally). The record it writes is a rehearsal: it must not be
 // submittable.
@@ -70,8 +70,8 @@ func TestSuiteAgainstStripeMock(t *testing.T) {
 	if m := certify.Missing(rec); len(m) > 0 {
 		t.Errorf("missing %v", m)
 	}
-	if len(rec.Results) != 31 { // 30 required + 1 optional
-		t.Errorf("%d results, want 30 required + 1 optional", len(rec.Results))
+	if len(rec.Results) != 32 { // 31 required + 1 optional (cert-1.1)
+		t.Errorf("%d results, want 31 required + 1 optional", len(rec.Results))
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatal(err)

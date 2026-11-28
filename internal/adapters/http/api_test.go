@@ -166,6 +166,9 @@ func concretePath(p string) string {
 	return r.Replace(p)
 }
 
+// validQueries are the required query parameters (B-O19).
+var validQueries = map[string]string{"B-O19": "?month=2026-11"}
+
 // validBodies pass §10.4 validation, so an authorized request reaches the
 // use case (501 until Phase 6).
 var validBodies = map[string]string{
@@ -199,7 +202,7 @@ func call(r *Router, rt Route, headers map[string]string, withKey bool) *httptes
 	if withKey {
 		h[headerIdempotencyKey] = "key-" + strings.ReplaceAll(rt.ID, "-", "") + "-0001"
 	}
-	return do(r, req{rt.Method, concretePath(rt.Path), validBodies[rt.ID], h})
+	return do(r, req{rt.Method, concretePath(rt.Path) + validQueries[rt.ID], validBodies[rt.ID], h})
 }
 
 // ── tests ───────────────────────────────────────────────────────────────
@@ -207,7 +210,7 @@ func call(r *Router, rt Route, headers map[string]string, withKey bool) *httptes
 // Every endpoint of §5.3 exists exactly once with its method and path.
 func TestCatalogue(t *testing.T) {
 	routes := Routes()
-	if len(routes) != 45 { // + B-W1 in the webhook adapter = 46
+	if len(routes) != 46 { // + B-W1 in the webhook adapter = 47
 		t.Fatalf("%d routes", len(routes))
 	}
 	seen := map[string]bool{}

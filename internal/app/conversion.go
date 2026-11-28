@@ -926,9 +926,23 @@ func (s *Service) confirmConversion(ctx context.Context, ev TenantLifecycleEvent
 	}
 	if s.Addons != nil {
 		// §7.1, §8.7 (rev 0.75): no trial-era cap exception reaches the
-		// subscription (BIL-ADD-5).
+		// subscription (BIL-ADD-5). A removed override is recorded in the
+		// cap history, back to the default, with no audit entry (PF-3,
+		// rev 0.78); conversion is audited as its own lifecycle event.
+		old, found, err := s.Addons.TrialCap(ctx, ev.TenantID)
+		if err != nil {
+			return false, err
+		}
 		if err := s.Addons.DeleteTrialCap(ctx, ev.TenantID); err != nil {
 			return false, err
+		}
+		if found {
+			def := domain.DefaultTrialAddonCap(ev.TenantID)
+			if err := s.Addons.AppendTrialCapChange(ctx, domain.TrialCapChange{ChangeID: newID(), TenantID: ev.TenantID, Source: domain.TrialCapSourceConversion,
+				OldMaxPacks: old.MaxPacks, NewMaxPacks: def.MaxPacks, OldMaxAmountMinor: old.MaxAmountMinor, NewMaxAmountMinor: def.MaxAmountMinor,
+				Reason: "converted", ChangedBy: domain.CommercialSystemPrincipal, ChangedAt: now}); err != nil {
+				return false, err
+			}
 		}
 	}
 	s.metrics().SagaConfirmed(string(saga.Kind), now.Sub(saga.PaymentConfirmedAt))

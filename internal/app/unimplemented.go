@@ -264,6 +264,11 @@ func (Unimplemented) SetTrialAddonCap(_ context.Context, _ Caller, _ string, _ T
 	return TrialAddonCapView{}, notImplemented("B-O18", "6")
 }
 
+// GetTrialAddonReport is B-O19.
+func (Unimplemented) GetTrialAddonReport(_ context.Context, _ Caller, _ string) (TrialAddonReportFile, error) {
+	return TrialAddonReportFile{}, notImplemented("B-O19", "6")
+}
+
 // AuthorizeAndCharge is B-I1.
 func (Unimplemented) AuthorizeAndCharge(_ context.Context, _ Caller, _ AuthorizeChargeRequest) (ChargeResult, error) {
 	return ChargeResult{}, notImplemented("B-I1", "6")

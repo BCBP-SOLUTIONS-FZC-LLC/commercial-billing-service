@@ -428,7 +428,7 @@ func NewService(db *DB, f *Fakes) (*app.Service, error) {
 		Changes: pgadapter.NewPlanChangeRepository(appPool, sysPool), Previews: pgadapter.NewPreviewRepository(appPool),
 		SeatPurchases: pgadapter.NewSeatPurchaseRepository(appPool), Schedules: pgadapter.NewScheduleRepository(appPool, sysPool),
 		FollowUps: pgadapter.NewFollowUpRepository(sysPool), Addons: pgadapter.NewAddonRepository(appPool), Money: pgadapter.NewMoneyRepository(appPool),
-		Admin: pgadapter.NewAdminRepository(sysPool), Recon: pgadapter.NewReconRepository(sysPool), Ledger: pgadapter.NewLedgerRepository(sysPool),
+		Admin: pgadapter.NewAdminRepository(sysPool), Recon: pgadapter.NewReconRepository(sysPool), Reports: pgadapter.NewReportRepository(sysPool), Ledger: pgadapter.NewLedgerRepository(sysPool),
 		Entitlements: f.Entitlements, Sagas: pgadapter.NewSagaRepository(appPool, sysPool), Emissions: pgadapter.NewEmissionRepository(appPool, sysPool),
 		Jobs: pgadapter.NewJobRepository(appPool, sysPool), Customers: pgadapter.NewSystemRepository(sysPool),
 		LedgerStore: pgadapter.NewLedgerRepository(sysPool), Metrics: port.NopMetrics{},
@@ -438,7 +438,7 @@ func NewService(db *DB, f *Fakes) (*app.Service, error) {
 			SagaMaxBackoff: 5 * time.Minute, SCAAbandonAfter: 30 * time.Minute, SagaClaim: 45 * time.Second, SeatsAfterConversionDelay: 120 * time.Second,
 			MaxSeatsPerPurchase: 1000, SeatPreviewTTL: 10 * time.Minute, MinChargeMinor: 200, BelowMinimumPolicy: domain.FreeUntilRenewal,
 			FeatureSeatPurchase: true, FeatureTokenAddons: true, FeatureDirectSignup: true, AutoPauseOnOperatorSuspension: true,
-			ReviewThresholdMinor: 100000, CertSuiteVersion: "cert-1.0", WorkerName: "e2e",
+			ReviewThresholdMinor: 100000, CertSuiteVersion: "cert-1.1", WorkerName: "e2e",
 			SagaAlertAfter: 30 * time.Minute, SeatRenewalLead: 24 * time.Hour, DowngradeRecheckLead: 2 * time.Hour, PurchaseAbandonAfter: 30 * time.Minute,
 			SeatResyncAfter: 10 * time.Minute, RepriceCutoff: time.Hour, PIIMinimiseOffboardedDays: 90, PIIMinimiseAbandonedDays: 30},
 	}, nil

@@ -164,7 +164,7 @@ env:
   # Payment providers (§3.4, §3.5).
   ENABLED_PAYMENT_PROVIDERS: stripe,manual
   DEFAULT_PAYMENT_PROVIDER: stripe
-  PROVIDER_CERT_SUITE_VERSION: cert-1.0
+  PROVIDER_CERT_SUITE_VERSION: cert-1.1
   DEFAULT_CURRENCY: USD
   # Gates (§12): off by default; never switched on here.
   OPERATOR_PATH_LIVE: "false"         # BIL-AUTH-6: operator routes 403 until IAM's operator path is live
@@ -252,7 +252,7 @@ cronjobs:
   failedJobsHistoryLimit: 3
   activeDeadlineSeconds: 900
   # Plain values on top of env for every CronJob: one job runs at a time per
-  # pod, so its pools stay small (ten CronJobs can overlap the server's
+  # pod, so its pools stay small (eleven CronJobs can overlap the server's
   # connections on PgBouncer).
   env:
     PG_MAX_CONNS: "3"
@@ -269,6 +269,7 @@ cronjobs:
     processed-events-prune: "0 4 * * *"
     renewal-repricing: "20 * * * *"
     idempotency-prune: "30 4 * * *"
+    trial-addon-report: "0 6 * * *"
 
 # NetworkPolicy (§10.2).
 networkPolicy:
@@ -330,7 +331,7 @@ gateway:
       provider: platform         # = AuthZ JWT_OPERATOR_PAYLOAD_KEY (OP-G3); the gateway writes the payload under this name
       issuer: ""
       jwksURI: ""
-    # Every Billing operator route, B-O1 to B-O18 (§5.3, BL-OQ-9): a route
+    # Every Billing operator route, B-O1 to B-O19 (§5.3, BL-OQ-9): a route
     # missing here is unreachable through the gateway. TestHelmOperatorRoutes
     # compares this list with the code's route catalogue. B-O18 is listed
     # even while FEATURE_TRIAL_CAP_OVERRIDE is off: the service then answers 404.
@@ -353,6 +354,7 @@ gateway:
       - { id: B-O16, method: POST, path: "/api/v1/operator/tenants/:id/invoices/:invoice_id/disposition" }
       - { id: B-O17, method: POST, path: "/api/v1/operator/billing/provider-certifications/:cert_id/review" }
       - { id: B-O18, method: PUT, path: "/api/v1/operator/tenants/:id/trial-addon-cap" }
+      - { id: B-O19, method: GET, path: "/api/v1/operator/billing/reports/trial-addons" }
   webhook:
     # Per client IP (sourceCIDR Distinct, one bucket per IPv4 and per IPv6
     # address), §10.3. Go-live check: the rate limit's client IP and

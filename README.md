@@ -15,7 +15,7 @@ It never holds card data (PCI SAQ A), and it is on no per-request hot path.
 
 **Design:**
 - Refines the Commercial Domain HLD **v0.69**.
-- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.76 (revision history at the top). It is the source of truth for everything here.
+- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.78 (revision history at the top). It is the source of truth for everything here.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) has the diagrams and runtime flows.
 
 **State:**
@@ -70,14 +70,14 @@ The hexagonal layout enforces this structurally: `internal/app` depends only on 
 
 ## API overview
 
-**45 endpoint IDs** across four route prefixes. 44 of them are in the route table (39 paths and 44 operations in the OpenAPI document); B-W1 is registered by the webhook adapter.
+**47 endpoint IDs** across four route prefixes. 46 of them are in the route table (41 paths and 46 operations in the OpenAPI document); B-W1 is registered by the webhook adapter.
 
 | Group | Prefix | IDs |
 |---|---|---|
 | Tenant | `/api/v1/tenants/:id/*` | 26 |
 | Internal | `/api/v1/internal/*` | 1 |
 | Webhook | `/api/v1/webhooks/:provider` | 1 |
-| Operator | `/api/v1/operator/*` | 17 |
+| Operator | `/api/v1/operator/*` | 19 |
 
 **Sources of truth:**
 - `internal/adapters/http/routes.go` (the route table) and `internal/adapters/webhook/handler.go`;
@@ -205,6 +205,7 @@ All operator routes answer `403` outside dev and test until IAM's operator path 
 | B-O16 | `POST /tenants/:id/invoices/:invoice_id/disposition` | Finalise or void a draft held during a collection pause |
 | B-O17 | `POST /billing/provider-certifications/:cert_id/review` | Approve or reject a submitted run — `pci_owner_reviewer`, not the submitter (`BIL-PROV-4`) |
 | B-O18 | `PUT /tenants/:id/trial-addon-cap` | Raise or lower a trial tenant's token add-on cap (`BIL-ADD-5`; up to 10 packs and USD 2,000); `404` until `FEATURE_TRIAL_CAP_OVERRIDE` |
+| B-O19 | `GET /billing/reports/trial-addons?month=YYYY-MM` | The stored monthly trial add-on report as `text/csv` (BL-OQ-32); `404 REPORT_NOT_FOUND` for a month not generated |
 
 ### Infrastructure routes
 
@@ -281,7 +282,7 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the diagrams: layer model, dependen
 ```
 cmd/
   server/                 commercial-billing: main.go, wiring.go, events.go, lifecycle.go (shutdown, loop supervision), service.go, identity.go
-  jobs/                   one binary, --job=<name>, ten CronJobs
+  jobs/                   one binary, --job=<name>, eleven CronJobs
   migrate/                platform-events and platform-audit schemas, then 000001_initial_schema
   certify/                provider certification tool (not in the image)
 internal/
@@ -295,7 +296,7 @@ internal/
     iamclient/ entitlementsclient/ httpx/
     metrics/ observability/
   bootstrap/              shared wiring for server, jobs and certify
-  certify/                the cert-1.0 suite behind cmd/certify
+  certify/                the cert-1.1 suite behind cmd/certify
   config/                 every key with bounds (§12)
 pkg/requestctx/           request context: caller identity type, X-Request-ID forwarded to outbound calls (imported by adapters/http and adapters/httpx only)
 api/                      asyncapi.yaml (event contract source) + embed.go
@@ -467,6 +468,7 @@ The `TenantQuotaAddOnChanged` contract is tested in CI against Entitlements' con
 | `seat-projection-check` | CronJob, twice an hour | Re-emits the seat snapshot when Core's projection drifts |
 | `pii-minimisation` | CronJob, daily | Nulls billing-contact PII after the retention window; never deletes a row |
 | `outbox-prune`, `processed-events-prune`, `idempotency-prune` | CronJobs, daily | Operational retention |
+| `trial-addon-report` | CronJob, daily | Stores the previous month's trial add-on report once (BL-OQ-32), served by B-O19 |
 
 ---
 
@@ -513,7 +515,7 @@ make run               # API on :8180, metrics on :9190 (from .env-example)
 | `make schema-diff CURRENT=… PROPOSED=…` | Compatibility diff of two schema versions |
 | `make schema-register` / `make schema-verify` | Register the six produced schemas in Glue `billing-events` / check each definition is registered and `AVAILABLE` before a deploy (AWS or floci) |
 | `make helm-check` | Helm lint, kubeconform, promtool, chart contract tests (`test/helm`) |
-| `make certify-rehearsal` | `cert-1.0` provider certification suite against stripe-mock |
+| `make certify-rehearsal` | `cert-1.1` provider certification suite against stripe-mock |
 | `make testclock` | Stripe Test Clock rehearsal against staging ([runbook](docs/runbooks/test-clock-rehearsal.md)) |
 | `make check-first-deploy ENV=<env>` | LLD §19.1 first-deployment order, read-only |
 | `make cover` / `make cover-all` | Coverage over the production packages: Docker-free suites / including integration |
@@ -737,7 +739,7 @@ Publishing the same `TenantConverted` again (same envelope `id`) does nothing: `
 | Provider | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRETS` | secret | Test keys only outside prod (`BIL-OPS-7`) |
 | | `STRIPE_API_VERSION` / `STRIPE_TIMEOUT_MS` / `STRIPE_MAX_RPS` / `STRIPE_MAX_RETRIES` | pinned / `8000` / `25` / `2` | A version change needs a new certification |
 | | `ENABLED_PAYMENT_PROVIDERS` / `DEFAULT_PAYMENT_PROVIDER` | `stripe,manual` / `stripe` | |
-| | `PROVIDER_CERT_SUITE_VERSION` / `PROVIDER_REGISTRY_REFRESH` | `cert-1.0` / `60s` | Certification gate (`BIL-PROV-1`) |
+| | `PROVIDER_CERT_SUITE_VERSION` / `PROVIDER_REGISTRY_REFRESH` | `cert-1.1` / `60s` | Certification gate (`BIL-PROV-1`) |
 | | `WEBHOOK_TOLERANCE` / `WEBHOOK_MAX_BODY_BYTES` / `WEBHOOK_POLL_INTERVAL` / `WEBHOOK_MAX_ATTEMPTS` | `300s` / `262144` / `500ms` / `10` | |
 | Callees | `CORE_BASE_URL` / `CORE_TIMEOUT_MS` | — / `3000` | I-11, I-18 |
 | | `RP_BASE_URL` / `RP_TIMEOUT_MS` | — / `30000` | RP-3, RP-4, RP-11 |
@@ -851,7 +853,7 @@ Each alert links to a runbook in [`docs/runbooks/`](docs/runbooks/).
 | Binary | Path in image | Purpose |
 |---|---|---|
 | `commercial-billing` | `/commercial-billing` (entrypoint) | HTTP server, consumers, outbox and audit runners, webhook processor, saga, follow-up, reconciliation and emission workers, registry refresh, metrics snapshot |
-| `jobs` | `/jobs` | One-shot CronJob binary, `--job=<name>` for the ten §13.2 jobs; pushes its run's metrics to `PUSHGATEWAY_URL` |
+| `jobs` | `/jobs` | One-shot CronJob binary, `--job=<name>` for the eleven §13.2 jobs; pushes its run's metrics to `PUSHGATEWAY_URL` |
 | `migrate` | `/migrate` | One-shot schema migration (platform-events outbox and inbox, platform-audit outbox, then 000001_initial_schema); exit 0 or 1 |
 
 The image is a two-stage `Dockerfile`: a `golang:1.26.11-alpine` builder, then `gcr.io/distroless/static-debian13:nonroot` with no shell, running as a non-root user. `cmd/certify` is built by `make build` but is not shipped in the image.
@@ -866,7 +868,7 @@ The image is a two-stage `Dockerfile`: a `golang:1.26.11-alpine` builder, then `
   - `terminationGracePeriodSeconds: 60` with a native `preStop` sleep of 10 s (Kubernetes ≥ 1.30); the app's shutdown fits in the remaining 50 s (worst case 48 s: readiness fails first, `SHUTDOWN_DRAIN_DELAY`, then HTTP drain in parallel with consumers, outbox and audit runner, then pools, metrics listener, tracer and logger flush);
   - startup runs its deterministic checks (configuration, Glue schema versions, each enabled queue's `RedrivePolicy` outside dev) before the listeners open, so a bad deploy fails before it takes traffic;
   - probes with a 6 s timeout; liveness fails only when the audit runner is not alive (a stopped in-pod loop is restarted in-process with backoff 1 s → 5 min and alerted, `BillingBackgroundLoopStopped`);
-  - ten CronJobs (`concurrencyPolicy: Forbid`), with small pools (`PG_MAX_CONNS` 3, `PG_MIN_CONNS` 0, `PG_SYSTEM_MAX_CONNS` 2);
+  - eleven CronJobs (`concurrencyPolicy: Forbid`), with small pools (`PG_MAX_CONNS` 3, `PG_MIN_CONNS` 0, `PG_SYSTEM_MAX_CONNS` 2);
   - the migrate pre-install / pre-upgrade hook Job, with its own hook ServiceAccount `commercial-billing-migrate` (no IRSA) and hook Secret holding only `MIGRATION_DATABASE_URL`, created at hook weight -10 and deleted on success or failure (Helm ≥ 3.19); `activeDeadlineSeconds` 480, `MIGRATE_TIMEOUT` 7m;
   - pods labelled `app.kubernetes.io/component` `server` / `cronjob` / `migrate`; the Service, PDB, ServiceMonitor, NetworkPolicy and AuthorizationPolicy of the server select `component=server` only;
   - secrets split per workload (server, jobs, migrate: each gets only the keys its binary reads); `automountServiceAccountToken: false`.
@@ -1005,7 +1007,7 @@ Tenant reads (B-P1, histories, invoices from Postgres) need no other service, ex
 | Tenant admin UI (through the gateway) | B-P1…B-P26 | Billing page, checkout, plan and seat changes, add-ons, invoices, contact |
 | Signup BFF | B-I1 | Direct paid signup |
 | Stripe | B-W1 | Provider callbacks |
-| Platform operators (operator gateway) | B-O1…B-O18 | Corrections, refunds, reconciliation, price book, certification, suspension decisions, trial add-on caps |
+| Platform operators (operator gateway) | B-O1…B-O19 | Corrections, refunds, reconciliation, price book, certification, suspension decisions, trial add-on caps, monthly trial add-on report (B-O19) |
 
 ### 3. Async event dependencies
 

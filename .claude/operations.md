@@ -22,7 +22,7 @@ Secrets (`STRIPE_*` keys, webhook secrets, DB passwords, `LOG_HASH_SALT`) come f
 
 ## CronJobs (§13.2, `cmd/jobs`)
 
-Ten jobs, one binary (`jobs --job=<name>`), `concurrencyPolicy: Forbid`, `activeDeadlineSeconds` 900 (schedules from Helm `values.yaml`):
+Eleven jobs, one binary (`jobs --job=<name>`), `concurrencyPolicy: Forbid`, `activeDeadlineSeconds` 900 (schedules from Helm `values.yaml`):
 
 | Job | Schedule |
 |---|---|
@@ -36,6 +36,7 @@ Ten jobs, one binary (`jobs --job=<name>`), `concurrencyPolicy: Forbid`, `active
 | `processed-events-prune` | `0 4 * * *` |
 | `renewal-repricing` | `20 * * * *` |
 | `idempotency-prune` | `30 4 * * *` |
+| `trial-addon-report` | `0 6 * * *` |
 
 Schedules are in `cmd/jobs/main.go` and Helm `values.yaml` (`cronjobs.jobs`, rendered by `cronjobs.yaml`; `test/helm` asserts they match). `pii-minimisation` never deletes a row or touches a financial record (`BIL-OPS-9`).
 
@@ -51,7 +52,7 @@ Schedules are in `cmd/jobs/main.go` and Helm `values.yaml` (`cronjobs.jobs`, ren
   - the monitoring namespace may reach `/metrics`;
   - HTTPS egress to public addresses, plus `networkPolicy.awsEndpointCIDRs` (server only) for VPC interface endpoints and optional `networkPolicy.egressGateway`;
   - CronJobs and migrate have their own NetworkPolicies (CronJobs: DNS, istiod, Postgres, Core and RP, 443, Pushgateway, OTel; migrate: DNS and 5432).
-- **Gateway:** tenant and operator `HTTPRoute`s; the operator route lists B-O1…B-O18; B-W1 limited to 50 rps per client IP (one bucket per IPv4 / IPv6 client; depends on the gateway's `numTrustedHops`), optional `gateway.webhook.allowedSourceCIDRs`.
+- **Gateway:** tenant and operator `HTTPRoute`s; the operator route lists B-O1…B-O19; B-W1 limited to 50 rps per client IP (one bucket per IPv4 / IPv6 client; depends on the gateway's `numTrustedHops`), optional `gateway.webhook.allowedSourceCIDRs`.
 - **Values:** `values-dev.yaml`, `values-staging.yaml`, `values-prod.yaml`. For staging and prod the chart refuses to render with `PeerAuthentication`, `AuthorizationPolicy` or `NetworkPolicy` disabled, the placeholder account `000000000000`, no IRSA role ARN, empty SNS / tenant queue values or empty `networkPolicy.postgresCIDRs`. `release.yml` sets these values for the production deploy only, from the `production` environment's `BILLING_*` variables; a staging deploy must supply them itself.
 - **AWS:** the IRSA role's policy is in `deploy/iam/` (SNS publish, SQS consume and DLQ forward, Glue read-only). Don't add S3, KMS, Secrets Manager or CloudWatch, or Glue writes (CI-only).
 - **HPA external metric:** needs `deploy/monitoring/prometheus-adapter-rule.yaml` in prometheus-adapter (`max`, not `sum`: every pod reports the same backlog).

@@ -31,7 +31,7 @@ Billing has no Go package for another service to import. Its "public API" is the
 
 | In scope (SemVer applies) | Out of scope (may change without MAJOR) |
 |---------------------------|------------------------------------------|
-| **The 46 endpoint IDs** (LLD §5.3, `internal/adapters/http/routes.go`, `internal/adapters/webhook`): tenant `/api/v1/tenants/:id/*` (B-P1…B-P26), internal B-I1, webhook B-W1, operator `/api/v1/operator/*` (B-O1…B-O18) — method, path, documented request and response field names, idempotency rule, required permission | `internal/*` package structure, exported Go identifiers, file layout; gin route-group internals |
+| **The 47 endpoint IDs** (LLD §5.3, `internal/adapters/http/routes.go`, `internal/adapters/webhook`): tenant `/api/v1/tenants/:id/*` (B-P1…B-P26), internal B-I1, webhook B-W1, operator `/api/v1/operator/*` (B-O1…B-O19) — method, path, documented request and response field names, idempotency rule, required permission | `internal/*` package structure, exported Go identifiers, file layout; gin route-group internals |
 | **Authorization contract:** the six `commercial.*` permission names and the role → permission map (Finance-approved, `BIL-AUTH-7`), the CD-19 headers, the B-I1 caller principal (`BFF_CALLER_PRINCIPAL`), `Idempotency-Key: charge:<tenant_id>` on B-I1, `Idempotent-Replayed` and `Retry-After` semantics | The idempotency record's internal storage (`idempotency_records` columns) |
 | **The six produced event types** on `billing-events` and their payload fields (LLD §7.3, `internal/domain/events.go`, `api/asyncapi.yaml`): `TenantPlanChanged`, `TenantSeatsChanged`, `TenantPaymentPastDue`, `TenantSubscriptionCancelled`, `TenantReactivated`, `TenantQuotaAddOnChanged` — plus the envelope fields consumers read (`id`, `type`, `source = commercial-billing`, `subject`, `tenant_id`, `time`) and their semantics (snapshots, `time` = Billing's clock at commit, `billing_ref` idempotency, refund `purchase_ref` is a UUID) | Envelope field order and JSON key order; Glue wire-format header internals; the Glue schema-version UUID (it changes with every schema version by design); which outbox row id an event got |
 | **Consumed events and their names:** `tenant-billing-q` (`TenantConverted`, `TenantSuspended`, `TenantReactivated`, `TenantOffboarded`) and `usage-billing-q` (`UsagePeriodClosed`); the inbox consumer names `processed_events.consumer = "tenant-billing"` / `"usage-billing"` (renaming one would re-process every retained message) | Internal dedup mechanics (`inbox.Store`) |
@@ -60,7 +60,7 @@ Each payment-provider adapter reports `AdapterVersion()`. For Stripe this is `ad
 2. `certify submit` records it (B-O14, `pending_review`);
 3. a second PCI owner group member approves it (`certify review`, B-O17, `BIL-PROV-4`).
 
-Until a `passed` record exists for that adapter version and suite (`PROVIDER_CERT_SUITE_VERSION`, currently `cert-1.0`):
+Until a `passed` record exists for that adapter version and suite (`PROVIDER_CERT_SUITE_VERSION`, currently `cert-1.1`):
 - the registry keeps the provider out of new accounts;
 - running subscriptions continue;
 - `BillingProviderNotCertified` fires.
@@ -172,7 +172,7 @@ helm upgrade commercial-billing ./deploy/helm \
 
 **What the chart deploys, all from the same image:**
 - **one Deployment**: the server, with every route group, the tenant-billing-q consumer (and usage-billing-q when `USAGE_BILLING_CONSUMER_ENABLED=true`), the outbox and audit runners, and the background workers;
-- **ten CronJobs**: `/jobs --job=<name>`;
+- **eleven CronJobs**: `/jobs --job=<name>`;
 - **the migrate hook Job**: `/migrate`, pre-install / pre-upgrade, which runs before new replicas.
 
 **Required Helm settings:**
@@ -252,7 +252,7 @@ Both are to produce a signed, scanned image, never a `latest` tag.
 
 | commercial-billing | Go (`go.mod`) | Shared platform libraries | Provider | `platform-schemagov` |
 |---|---|---|---|---|
-| Unreleased (phase branches) | `1.26.11` | `platform-gincommon/v2` v2.7.0 (first release with the `commercial` domain), `platform-pgcommon/v2` v2.0.2, `platform-events/v2` v2.3.0, `platform-audit` v0.1.2 | `stripe-go/v87` v87.2.0, Stripe API `2026-11-18.endive`, adapter `1.1.0+stripeapi.2026-11-18.endive`, suite `cert-1.0` | `0.4` (`SCHEMA_GOV_IMAGE`, CI installs v0.4.0) |
+| Unreleased (phase branches) | `1.26.11` | `platform-gincommon/v2` v2.7.0 (first release with the `commercial` domain), `platform-pgcommon/v2` v2.0.2, `platform-events/v2` v2.3.0, `platform-audit` v0.1.2 | `stripe-go/v87` v87.2.0, Stripe API `2026-11-18.endive`, adapter `1.1.0+stripeapi.2026-11-18.endive`, suite `cert-1.1` | `0.4` (`SCHEMA_GOV_IMAGE`, CI installs v0.4.0) |
 
 **Runtime infrastructure:**
 - PostgreSQL 17, with PgBouncer in transaction mode;

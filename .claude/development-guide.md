@@ -21,7 +21,7 @@ Private platform modules: `GOPRIVATE=github.com/BCBP-SOLUTIONS-FZC-LLC/*` (set b
 | `make cover-all` + `make cover-gate` | every suite in one coverage profile; gate ≥ 96% over `internal/` + `pkg/` (as CI, `coverage-gate.sh`) | Docker |
 | `make test-contract` | `./test/contract/...` | — |
 | `make helm-check` | chart lint, kubeconform, promtool, `test/helm` (tag `helm`) | helm, promtool |
-| `make certify-rehearsal` | `cert-1.0` against stripe-mock | Docker |
+| `make certify-rehearsal` | `cert-1.1` against stripe-mock | Docker |
 
 Contract tests read consumers' schemas from `test/contract/testdata/consumers` (vendored, commit recorded in its `README.md`). `CONTRACT_CONSUMERS_DIR` points them at another copy; `.github/workflows/contract-live.yml` uses it to test against Entitlements' `main` daily.
 

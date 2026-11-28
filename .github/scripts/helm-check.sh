@@ -9,8 +9,8 @@
 #   3. the chart contract tests (test/helm, build tag helm): names and
 #      namespace, workload labels and selectors, per-workload secrets, Istio
 #      native sidecars and PeerAuthentication (BIL-AUTH-3),
-#      OPERATOR_PATH_LIVE=false (BIL-AUTH-6), ten CronJobs = cmd/jobs,
-#      operator routes B-O1..B-O17, webhook rate limit, NetworkPolicies,
+#      OPERATOR_PATH_LIVE=false (BIL-AUTH-6), eleven CronJobs = cmd/jobs,
+#      operator routes B-O1..B-O19, webhook rate limit, NetworkPolicies,
 #      shutdown and probes, HPA/PDB/migrate, placeholder guards, alert →
 #      runbook links.
 # CRD kinds (HTTPRoute, SecurityPolicy, BackendTrafficPolicy,

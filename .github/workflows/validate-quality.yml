@@ -173,7 +173,7 @@ jobs:
       # LLD §13.1, §13.3: helm lint --strict and kubeconform on base, dev,
       # staging and prod values; promtool on the alert rules; the chart
       # contract tests (names, XFCC annotation, OPERATOR_PATH_LIVE=false,
-      # CronJobs = cmd/jobs, operator routes B-O1…B-O17, NetworkPolicy incl.
+      # CronJobs = cmd/jobs, operator routes B-O1…B-O19, NetworkPolicy incl.
       # the Entitlements egress, HPA/PDB/migrate, alert → runbook links).
       - name: Helm check
         run: make helm-check
