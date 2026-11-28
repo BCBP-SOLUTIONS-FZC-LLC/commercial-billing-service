@@ -22,7 +22,7 @@ This file provides guidance to Claude Code when working with **commercial-billin
 
 **Status:** Phases 0–8 are implemented. Phases 0–5 sit on the stacked branches `feat/billing-phase-0-scaffolding` … `feat/billing-phase-5-api`; phases 6–8 and all later work (platform-library routing, RFC 9457, observability standard, tests, CI/CD, and the two production-readiness review rounds of LLD rev 0.59 and 0.60) are on `feat/billing-phase-6-flows`. `main` holds only the LLD. Nothing is deployed to any environment. Go-live still waits on cross-team items (`docs/lld/billing-open-items.md`), the Stripe adapter 1.1.0 certification and the LLD §20.10 checks.
 
-**LLD:** `docs/lld/commercial-lld-billing-service.md` (rev 0.75 at the time of writing; read the header) is the source of truth. **Implement what it says; don't invent endpoints, fields, events, statuses or config.** Open items and hand-offs to other teams: `docs/lld/billing-open-items.md` (there is no `docs/handoff/` directory any more). Invariant coverage: `docs/invariants-coverage.md`.
+**LLD:** `docs/lld/commercial-lld-billing-service.md` (rev 0.76 at the time of writing; read the header) is the source of truth. **Implement what it says; don't invent endpoints, fields, events, statuses or config.** Open items and hand-offs to other teams: `docs/lld/billing-open-items.md` (there is no `docs/handoff/` directory any more). Invariant coverage: `docs/invariants-coverage.md`.
 
 Detail lives in the topic files next to this one:
 - `key-files.md`: per-file notes;
@@ -92,7 +92,7 @@ make ci               # fmt-check vet lint arch-lint guards test build
 
 ---
 
-## Critical Invariants (76 `BIL-*`; full list and coverage in `docs/invariants-coverage.md`)
+## Critical Invariants (77 `BIL-*`; full list and coverage in `docs/invariants-coverage.md`)
 
 Each invariant is referenced by ID in a comment at its enforcement point and has a test whose name contains the ID (e.g. `TestBIL_SEAT_3_…`). Update `docs/invariants-coverage.md` in the same change.
 
@@ -111,7 +111,7 @@ Each invariant is referenced by ID in a comment at its enforcement point and has
 
 ## Safe defaults (never flip in code)
 
-`FEATURE_DIRECT_SIGNUP=false`, `FEATURE_TOKEN_ADDONS=false`, `USAGE_BILLING_CONSUMER_ENABLED=false`, `AUTO_REVERT_ON_EFW=false`, `AUTO_PAUSE_ON_OPERATOR_SUSPENSION=true`, `OPERATOR_PATH_LIVE=false`, `FEATURE_TRIAL_CAP_OVERRIDE=false` (B-O18 waits for Audit Log's `billing.trial_addon_cap.changed`). Don't add workarounds around the operator `403` gate.
+`FEATURE_DIRECT_SIGNUP=false`, `FEATURE_TOKEN_ADDONS=false`, `USAGE_BILLING_CONSUMER_ENABLED=false`, `AUTO_REVERT_ON_EFW=false`, `AUTO_PAUSE_ON_OPERATOR_SUSPENSION=true`, `OPERATOR_PATH_LIVE=false`, `FEATURE_TRIAL_CAP_OVERRIDE=false` (B-O18 waits for Audit Log `v0.4.0`, which carries `billing.trial_addon_cap.changed`, to be deployed in the environment). Don't add workarounds around the operator `403` gate.
 
 ---
 

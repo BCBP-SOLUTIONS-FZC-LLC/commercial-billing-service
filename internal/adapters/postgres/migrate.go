@@ -15,7 +15,9 @@ import (
 	pgmigrate "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/migrate"
 )
 
-// migrationsFS holds Billing's own migrations, 000001 to 000012 (LLD §4.4).
+// migrationsFS holds Billing's own migrations (LLD §4.4): 000001_initial_schema
+// only, since migrations were consolidated before the first deployment. New
+// migrations are numbered from 000002.
 //
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
@@ -30,8 +32,8 @@ const DomainMigrationsTable = "billing_schema_migrations"
 //  1. platform-events outbox (outbox_events, outbox_dead_letters) and inbox
 //     (processed_events): "000000_outbox_schema";
 //  2. platform-audit pending_audit_entries (auditoutbox.ApplySchema), which
-//     must exist before 000005 adds RLS to it;
-//  3. Billing's migrations 000001 to 000012.
+//     must exist before 000001 adds RLS to it;
+//  3. Billing's migration 000001_initial_schema (and any later ones).
 //
 // dsn must reach Postgres directly, never PgBouncer: the migration lock is a
 // session-scoped advisory lock (§12 MIGRATION_DATABASE_URL).

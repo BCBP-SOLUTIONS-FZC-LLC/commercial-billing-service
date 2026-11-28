@@ -192,6 +192,7 @@ func TestBIL_ADD_1_Eligibility(t *testing.T) {
 		{tmod(func(i *AddonEligibilityInput) { i.EntitlementsReason = "trial" }), IneligibleTrialInactive},
 		{tmod(func(i *AddonEligibilityInput) { i.EntitlementsReason = "trial_inactive"; i.Owner = false }), IneligibleTrialInactive},
 		{tmod(func(i *AddonEligibilityInput) { i.EntitlementsReason = "unlimited_quota" }), IneligibleUnlimitedQuota},
+		{tmod(func(i *AddonEligibilityInput) { i.EntitlementsReason = "not_active" }), IneligibleNotActive}, // expired trial (Entitlements: suspended), rev 0.76
 		{tmod(func(i *AddonEligibilityInput) { i.TokenQuotaFinite = false }), IneligibleUnlimitedQuota},
 		{tmod(func(i *AddonEligibilityInput) { i.Owner = false }), IneligibleOwnerOnly},
 	} {
@@ -297,7 +298,7 @@ func TestEventPayloadValidation(t *testing.T) {
 		TenantSubscriptionCancelled{TenantID: "t", CancelledAt: now, Reason: CancelDunningExhausted},
 		TenantReactivated{TenantID: "t", Source: ReactivationSource, ReactivatedAt: now, PreviousStatus: StatusPastDue},
 		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: 10_000_000, Reason: AddonPurchase, BillingRef: "p1", PurchasedAt: &now, PackCode: "tokens_5m", PackQuantity: 2},
-		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: -5_000_000, Reason: AddonRefund, BillingRef: "r1", PurchaseRef: "0193a8f0-1c2d-7e3f-9a4b-000000000001"},
+		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: -5_000_000, Reason: AddonRefund, BillingRef: "0193a8f0-1c2d-7e3f-9a4b-000000000002", PurchaseRef: "0193a8f0-1c2d-7e3f-9a4b-000000000001"},
 	}
 	for i, p := range valid {
 		if err := p.Validate(); err != nil {
@@ -314,10 +315,11 @@ func TestEventPayloadValidation(t *testing.T) {
 		TenantSubscriptionCancelled{TenantID: "t", CancelledAt: now, Reason: CancelOffboarded},
 		TenantReactivated{TenantID: "t", Source: "operator", ReactivatedAt: now},
 		TenantQuotaAddOnChanged{TenantID: "t", Resource: "api_requests", Delta: 1, Reason: AddonPurchase, BillingRef: "p1", PurchasedAt: &now},
-		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: 1, Reason: AddonPurchase, BillingRef: "p1"},                   // no purchased_at
-		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: 5, Reason: AddonRefund, BillingRef: "r1", PurchaseRef: "p1"},  // positive refund
-		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: -5, Reason: AddonRefund, BillingRef: "r1", PurchaseRef: "p1"}, // non-UUID purchase_ref
-		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: -5, Reason: AddonRefund, BillingRef: "r1"},                    // no purchase_ref
+		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: 1, Reason: AddonPurchase, BillingRef: "p1"},                                                     // no purchased_at
+		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: 5, Reason: AddonRefund, BillingRef: "r1", PurchaseRef: "p1"},                                    // positive refund
+		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: -5, Reason: AddonRefund, BillingRef: "r1", PurchaseRef: "p1"},                                   // non-UUID purchase_ref
+		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: -5, Reason: AddonRefund, BillingRef: "r1"},                                                      // no purchase_ref
+		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: -5, Reason: AddonRefund, BillingRef: "r1", PurchaseRef: "0193a8f0-1c2d-7e3f-9a4b-000000000001"}, // non-UUID billing_ref (rev 0.76)
 		TenantQuotaAddOnChanged{TenantID: "t", Resource: ResourceLLMTokens, Delta: 5, Reason: "operator_correction", BillingRef: "x", PurchasedAt: &now},
 	}
 	for i, p := range invalidCases {

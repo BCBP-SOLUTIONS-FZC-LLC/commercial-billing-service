@@ -389,7 +389,9 @@ func (s *Service) purchaseTokenAddon(ctx context.Context, c Caller, tenantID str
 			if err := s.confirmAddon(ctx, &cur, metaFor(c)); err != nil {
 				return err
 			}
-			s.metrics().PurchaseToEvent(port.PurchaseKindTokenAddon, 0)
+			if cur.Status == domain.PurchaseConfirmed {
+				s.metrics().PurchaseToEvent(port.PurchaseKindTokenAddon, 0)
+			}
 		} else if err := s.Addons.Update(ctx, cur); err != nil {
 			return err
 		}
@@ -499,7 +501,7 @@ func (s *Service) addonDeclined(ctx context.Context, c Caller, acct domain.Billi
 			if err := s.confirmAddon(ctx, &cur, metaFor(c)); err != nil {
 				return err
 			}
-			p, confirmed = cur, true
+			p, confirmed = cur, cur.Status == domain.PurchaseConfirmed
 			return nil
 		case verr == nil:
 			cur.Status, cur.ClientAction = domain.PurchaseFailed, nil
@@ -531,6 +533,20 @@ func mustJSON(v any) []byte {
 // confirmAddon is §8.7 step 3: confirmed, purchased_at = confirmed_at,
 // TenantQuotaAddOnChanged {purchase}, event_id stored (BIL-ADD-2).
 func (s *Service) confirmAddon(ctx context.Context, p *domain.QuotaAddonPurchase, m port.EventMeta) error {
+	// Never a grant to an offboarded tenant (§8.7, EN-3a; rev 0.76): a
+	// payment that settles after offboarding (a trial purchase paid on the
+	// hosted page, an invoice paid late) cancels the purchase and is parked
+	// for a refund instead (SEV-2 BillingPaymentParked).
+	if acct, err := s.Accounts.Get(ctx, p.TenantID); err != nil && !domain.HasCode(err, domain.ErrSubscriptionNotFound) {
+		return err
+	} else if err == nil && acct.IAMLifecycle == domain.LifecycleOffboarded {
+		p.Status, p.ClientAction = domain.PurchaseCancelled, nil
+		if err := s.Addons.Update(ctx, *p); err != nil {
+			return err
+		}
+		s.purchasePaymentParked(ctx, p.TenantID, port.PurchaseKindTokenAddon, p.PurchaseID, deref(p.ProviderInvoiceID), "paid_after_cancel", "")
+		return nil
+	}
 	now := s.now()
 	id, err := s.Events.Enqueue(ctx, domain.TenantQuotaAddOnChanged{TenantID: p.TenantID, Resource: domain.ResourceLLMTokens,
 		Delta: p.TokensTotal, Reason: domain.AddonPurchase, BillingRef: p.PurchaseID, PurchasedAt: &now, PackCode: p.PackCode,
@@ -681,6 +697,9 @@ func (h AddonInvoicePaid) Handle(ctx context.Context, tenantID string, ev domain
 	}
 	if err := s.confirmAddon(ctx, &p, webhookMeta()); err != nil {
 		return "", err
+	}
+	if p.Status != domain.PurchaseConfirmed { // offboarded: cancelled and parked, never granted
+		return "applied:paid_after_cancel", nil
 	}
 	s.metrics().PurchaseToEvent(port.PurchaseKindTokenAddon, s.now().Sub(ev.ProviderCreatedAt))
 	return "applied:addon_purchase", nil

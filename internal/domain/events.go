@@ -240,6 +240,12 @@ func (p TenantQuotaAddOnChanged) Validate() error {
 		if !canonicalUUID(p.PurchaseRef) {
 			return invalid("TenantQuotaAddOnChanged refund: purchase_ref must be a UUID")
 		}
+		// Entitlements keys its refund ledger on billing_ref as a UUID
+		// (F-3, its event.go: uuid.UUID): a non-UUID refund id would
+		// dead-letter there (rev 0.76).
+		if !canonicalUUID(p.BillingRef) {
+			return invalid("TenantQuotaAddOnChanged refund: billing_ref must be a UUID")
+		}
 	default:
 		return invalid("TenantQuotaAddOnChanged: reason must be purchase|refund")
 	}

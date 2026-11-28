@@ -6,7 +6,7 @@
 --   billing_migrator       owns the schema; used only by cmd/migrate
 --   billing_app            NOBYPASSRLS; handlers, consumers, workers
 --   billing_system         BYPASSRLS; webhook pre-resolution, cron listing, reconciliation, price book
---   billing_audit_drainer  NOBYPASSRLS; platform-audit drainer (policy audit_drainer_all, migration 000005)
+--   billing_audit_drainer  NOBYPASSRLS; platform-audit drainer (policy audit_drainer_all, migration 000001)
 --   admin_readonly         NOBYPASSRLS; support queries
 
 DO $$

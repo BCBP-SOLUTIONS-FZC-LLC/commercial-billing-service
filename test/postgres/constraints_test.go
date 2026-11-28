@@ -38,7 +38,7 @@ func TestSubscriptionStatusConstraints(t *testing.T) {
 	mustExec(t, superPool, `UPDATE subscriptions SET collection_paused=true, collection_paused_by='auto' WHERE billing_subscription_id=$1`, s.Sub)
 }
 
-// 000008 / 000009 (§8.2, rev 0.63): a reverting saga carries the B-O8
+// §8.2, rev 0.63: a reverting saga carries the B-O8
 // request it completes, and the due scan's index covers it.
 func TestSagaReversalRequestConstraint(t *testing.T) {
 	s := seedTenant(t)
@@ -55,7 +55,7 @@ func TestSagaReversalRequestConstraint(t *testing.T) {
 	}
 }
 
-// 000010 (rev 0.71, F-13): a reactivation checkout carries the
+// Rev 0.71, F-13: a reactivation checkout carries the
 // subscription's seat count, up to the seat item's 100000 bound.
 func TestCheckoutRequestedSeatsBound(t *testing.T) {
 	s := seedTenant(t)
@@ -71,7 +71,7 @@ func TestCheckoutRequestedSeatsBound(t *testing.T) {
 	}
 }
 
-// 000012 (rev 0.75, §4.2.25, BIL-ADD-5): an override stays within 1-10
+// Rev 0.75, §4.2.25, BIL-ADD-5: an override stays within 1-10
 // packs and 1-200000 minor units with a 10-1000 character reason, one row
 // per tenant; a purchase is not a trial purchase unless marked.
 func TestBIL_ADD_5_TrialCapConstraints(t *testing.T) {
@@ -237,13 +237,13 @@ func TestBIL_PROV_4_CertificationGuard(t *testing.T) {
 	if code := errCode(exec(ctx, superPool, `DELETE FROM provider_certifications WHERE id=$1`, id)); code != "P0001" {
 		t.Errorf("delete: SQLSTATE %q, want P0001", code)
 	}
-	// The manual adapter's exempt record exists (000004).
+	// The manual adapter's exempt record exists (000001).
 	if n, _ := count(ctx, appPool, `SELECT count(*) FROM provider_certifications WHERE provider='manual' AND status='exempt' AND adapter_version='1.0.0+manual'`); n != 1 {
 		t.Errorf("manual exempt record: %d", n)
 	}
 }
 
-// pending_audit_entries: RLS on, drainer policy present (000005).
+// pending_audit_entries: RLS on, drainer policy present (000001).
 func TestAuditOutboxRLS(t *testing.T) {
 	ctx := context.Background()
 	n, err := count(ctx, superPool, `

@@ -27,7 +27,7 @@ var tenantScopedTables = []string{
 	"checkout_sessions", "conversion_sagas", "plan_change_requests", "seat_purchases",
 	"seat_change_schedules", "quota_addon_purchases", "invoices", "invoice_links", "adjustments",
 	"refunds", "disputes", "idempotency_records", "scheduled_emissions", "usage_period_records",
-	"trial_addon_caps", // 000012 (rev 0.75)
+	"trial_addon_caps", // rev 0.75
 }
 
 // seeded holds the ids created for one tenant.

@@ -210,3 +210,31 @@ func TestConvertedWithoutSaga(t *testing.T) {
 		t.Fatalf("%v %+v", err, acc.applied)
 	}
 }
+
+// Review B-2 (rev 0.76): RP reactivates a trial with TrialReactivated, which
+// Billing does not consume, so an operator suspension of a trial account
+// (no subscription) is not applied: the account stays trial. A paid account,
+// or a trial account with a live subscription, is suspended as before.
+func TestTrialAccountSuspensionNotApplied(t *testing.T) {
+	ctx := context.Background()
+	c, acc, _, log := newLifecycle(&domain.BillingAccount{TenantID: tenantA, IAMLifecycle: domain.LifecycleTrial}, &fakeSubs{})
+	sus := ev("t1", EventTenantSuspended, now.Add(-time.Minute))
+	sus.Source = domain.SuspensionOperator
+	if err := c.Handle(ctx, sus); err != nil {
+		t.Fatal(err)
+	}
+	if len(acc.applied) != 0 || acc.acct.IAMLifecycle != domain.LifecycleTrial {
+		t.Fatalf("trial account suspended: %+v", acc.applied)
+	}
+	if len(log.msgs) == 0 {
+		t.Fatal("skip not logged")
+	}
+	live := &domain.Subscription{BillingSubscriptionID: "s1", Status: domain.StatusActive}
+	c2, acc2, _, _ := newLifecycle(&domain.BillingAccount{TenantID: tenantA, IAMLifecycle: domain.LifecycleTrial}, &fakeSubs{sub: live})
+	if err := c2.Handle(ctx, sus); err != nil {
+		t.Fatal(err)
+	}
+	if acc2.acct.IAMLifecycle != domain.LifecycleSuspended {
+		t.Fatalf("with a live subscription the suspension applies: %s", acc2.acct.IAMLifecycle)
+	}
+}

@@ -4,7 +4,7 @@
 // port.ErrUnsupported (→ 409 PROVIDER_OPERATION_UNSUPPORTED). Invoices are
 // raised outside the product in Phase 1.
 //
-// It is exempt from certification (§3.5); migration 000004 inserts its
+// It is exempt from certification (§3.5); migration 000001 inserts its
 // exempt record for exactly AdapterVersion.
 package manual
 
@@ -20,7 +20,7 @@ import (
 // Name is the provider name stored in billing_accounts.provider.
 const Name = "manual"
 
-// AdapterVersion must equal the version in migration 000004's exempt record.
+// AdapterVersion must equal the version in migration 000001's exempt record.
 const AdapterVersion = "1.0.0+manual"
 
 // Adapter implements port.PaymentProvider for the operator stub.

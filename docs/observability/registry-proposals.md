@@ -32,7 +32,7 @@ service adopts the ratified name.
 |---|---|
 | Semantics | Calls to a service's operator routes (`/api/v1/operator/*`), counted after the response is written, refused calls included |
 | Required labels | `domain`, `service`, `environment` |
-| Additional labels | `action` — **new label, needs approval**: the route id (`B-O1`…`B-O17` for Billing; a closed set per service, ≤ 50); `outcome` (registry: `success` < 400, `failure` 4xx, `error` 5xx) |
+| Additional labels | `action` — **new label, needs approval**: the route id (`B-O1`…`B-O18` for Billing; a closed set per service, ≤ 50); `outcome` (registry: `success` < 400, `failure` 4xx, `error` 5xx) |
 | Aggregation | `sum by (service, action, outcome) (rate(...))` |
 | Cardinality | services × route ids × 3 |
 | Billing's current series | `commercial_billing_operator_actions_total{action, outcome}` |

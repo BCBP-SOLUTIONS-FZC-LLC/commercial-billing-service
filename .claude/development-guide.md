@@ -54,7 +54,7 @@ Use `httpx.New(dependency, timeout)` (dependency metrics, tracing). Never call i
 
 ## Database changes
 
-New migration pair in `internal/adapters/postgres/migrations` (next number, up + down). Every tenant-scoped table: `ENABLE` + `FORCE ROW LEVEL SECURITY` and the `tenant_isolation` policy (`BIL-RLS-1`, checked by a test over `pg_class`). Add a test that each new CHECK or trigger rejects bad data. Never put card data, provider keys or webhook secrets in a column (`BIL-PCI-2`).
+New migration pair in `internal/adapters/postgres/migrations` (next number, up + down; `000001_initial_schema` is the only one so far, consolidated before the first deployment, so the next is `000002`). An enum value added with `ALTER TYPE … ADD VALUE` needs its own migration (it cannot be used in the transaction that adds it). Every tenant-scoped table: `ENABLE` + `FORCE ROW LEVEL SECURITY` and the `tenant_isolation` policy (`BIL-RLS-1`, checked by a test over `pg_class`). Add a test that each new CHECK or trigger rejects bad data. Never put card data, provider keys or webhook secrets in a column (`BIL-PCI-2`).
 
 ## Common Pitfalls
 
@@ -66,7 +66,7 @@ New migration pair in `internal/adapters/postgres/migrations` (next number, up +
 - **sysPool in a tenant handler** (`BIL-RLS-3`): constructor injection keeps it out; don't pass it in.
 - **Hand-editing generated files:** `docs/swagger/openapi.json`, `eventbus/schemas/*.json`, `docs/observability/metric-registry.md`.
 - **New metric without the inventory:** run `make metrics-inventory`.
-- **Turning on a feature flag in code or default values** (`FEATURE_DIRECT_SIGNUP`, `FEATURE_TOKEN_ADDONS`, `USAGE_BILLING_CONSUMER_ENABLED`, `OPERATOR_PATH_LIVE`, `AUTO_REVERT_ON_EFW`).
+- **Turning on a feature flag in code or default values** (`FEATURE_DIRECT_SIGNUP`, `FEATURE_TOKEN_ADDONS`, `USAGE_BILLING_CONSUMER_ENABLED`, `OPERATOR_PATH_LIVE`, `AUTO_REVERT_ON_EFW`, `FEATURE_TRIAL_CAP_OVERRIDE`).
 - **A new in-pod loop outside the supervisor:** start it through `startWorkers` (`cmd/server/wiring.go`) so `cmd/server/lifecycle.go` restarts it and `commercial_billing_background_loop_running{loop}` reports it; keep the shutdown sum within `TestShutdownBudgetFits`.
 - **Committing a binary:** `go build ./cmd/server` without `-o` leaves `./server` in the root (ignored by the root-anchored `.gitignore` entries); use `make build` (`bin/`).
 
