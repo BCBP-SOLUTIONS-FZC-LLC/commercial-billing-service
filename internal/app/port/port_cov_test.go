@@ -1,6 +1,7 @@
 package port
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -33,6 +34,61 @@ func TestErrorStringsAndCurrency(t *testing.T) {
 	c := ProviderCapabilities{Currencies: []string{"USD", "EUR"}}
 	if !c.SupportsCurrency("EUR") || c.SupportsCurrency("GBP") {
 		t.Error("SupportsCurrency wrong")
+	}
+}
+
+// SeatUsage.InUse returns active users plus pending invitations (BIL-SEAT-3).
+func TestSeatUsageInUse(t *testing.T) {
+	u := SeatUsage{ActiveUsers: 3, PendingInvitations: 2}
+	if got := u.InUse(); got != 5 {
+		t.Errorf("InUse() = %d, want 5", got)
+	}
+	if got := (SeatUsage{}).InUse(); got != 0 {
+		t.Errorf("zero InUse() = %d, want 0", got)
+	}
+}
+
+// NopTracer is the zero-value tracer used in tests and before the server
+// installs one; every method must be safe to call without panicking.
+func TestNopTracerDoesNotPanic(t *testing.T) {
+	bg := context.Background()
+	var tr Tracer = NopTracer{}
+
+	ctx1, end1 := tr.Start(bg, "span1", Attr{Key: "k", Value: "v"})
+	if ctx1 == nil {
+		t.Error("Start returned nil context")
+	}
+	end1(nil) // must not panic
+
+	ctx2, end2 := tr.StartLinked(bg, "span2", TraceLink{TraceID: "abc", MessageID: "m1"})
+	if ctx2 == nil {
+		t.Error("StartLinked returned nil context")
+	}
+	end2(fmt.Errorf("test error")) // must not panic even with an error
+
+	fields := tr.LogFields(bg)
+	if fields != nil {
+		t.Errorf("LogFields outside span = %v, want nil", fields)
+	}
+}
+
+// ParkedEvent.Error covers the second Error() method in payment_provider.go
+// (a callback Billing must not apply, §8.15 step 4).
+func TestParkedEventError(t *testing.T) {
+	e := &ParkedEvent{Reason: "superseded"}
+	if got := e.Error(); got != "parked: superseded" {
+		t.Errorf("ParkedEvent.Error() = %q", got)
+	}
+}
+
+// ProviderNotEnabled returns a domain error for BIL-PROV-1.
+func TestProviderNotEnabledError(t *testing.T) {
+	err := ProviderNotEnabled("stripe", "not certified")
+	if err == nil {
+		t.Fatal("ProviderNotEnabled returned nil")
+	}
+	if got := err.Error(); got == "" {
+		t.Error("ProviderNotEnabled error string is empty")
 	}
 }
 

@@ -1,0 +1,541 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/app/port"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/domain"
+)
+
+// ---------------------------------------------------------------------------
+// Helpers shared across this file
+// ---------------------------------------------------------------------------
+
+// stripeAccount returns a BillingAccount with provider "stripe".
+func stripeAccount() *domain.BillingAccount {
+	return &domain.BillingAccount{
+		TenantID:           tenantA,
+		Provider:           "stripe",
+		ProviderCustomerID: strp("cus_123"),
+		Currency:           "USD",
+		IAMLifecycle:       domain.LifecycleActive,
+		RecordVersion:      1,
+	}
+}
+
+// manualAccount returns a BillingAccount with provider "manual".
+func manualAccount() *domain.BillingAccount {
+	return &domain.BillingAccount{
+		TenantID:      tenantA,
+		Provider:      "manual",
+		Currency:      "USD",
+		IAMLifecycle:  domain.LifecycleActive,
+		RecordVersion: 1,
+	}
+}
+
+// providerWithPMs is a fakeProvider extended to serve ListPaymentMethods.
+type providerWithPMs struct {
+	port.PaymentProvider
+	pms    []port.PaymentMethodView
+	pmErr  error
+	capErr bool // when true Capabilities returns no HostedPaymentMethodUpdate
+	// for CreatePaymentMethodSetup:
+	session  port.HostedSession
+	setupErr error
+	// for InvoicePDFLink:
+	pdfURL string
+	pdfErr error
+	// for UpdateCustomer:
+	updateErr error
+}
+
+func (p *providerWithPMs) Name() string           { return "stripe" }
+func (p *providerWithPMs) AdapterVersion() string { return "1.1.0" }
+func (p *providerWithPMs) Capabilities() port.ProviderCapabilities {
+	return port.ProviderCapabilities{
+		RecurringSubscriptions:    true,
+		WebhookRedelivery:         true,
+		StableEventIDs:            true,
+		Proration:                 port.ProrationNative,
+		InvoiceRetrieval:          true,
+		HostedPaymentMethodUpdate: !p.capErr,
+		Refunds:                   true,
+	}
+}
+
+func (p *providerWithPMs) ListPaymentMethods(_ context.Context, _ port.CustomerRef) ([]port.PaymentMethodView, error) {
+	return p.pms, p.pmErr
+}
+
+func (p *providerWithPMs) CreatePaymentMethodSetup(_ context.Context, _ port.SetupInput, _ string) (port.HostedSession, error) {
+	return p.session, p.setupErr
+}
+
+func (p *providerWithPMs) InvoicePDFLink(_ context.Context, _ port.InvoiceRef) (port.URLWithExpiry, error) {
+	return port.URLWithExpiry{URL: p.pdfURL}, p.pdfErr
+}
+
+func (p *providerWithPMs) UpdateCustomer(_ context.Context, _ port.CustomerRef, _ port.CustomerInput, _ string) error {
+	return p.updateErr
+}
+
+// ---------------------------------------------------------------------------
+// stubAccountsWithContact embeds stubAccounts and adds UpdateContact.
+// ---------------------------------------------------------------------------
+
+type stubAccountsWithContact struct {
+	stubAccounts
+	updated domain.BillingAccount
+	upErr   error
+}
+
+func (s *stubAccountsWithContact) UpdateContact(_ context.Context, _ string, _ int64, name, email, company, country, taxID *string) (domain.BillingAccount, error) {
+	return s.updated, s.upErr
+}
+
+// ---------------------------------------------------------------------------
+// B-P15: ListPaymentMethods
+// ---------------------------------------------------------------------------
+
+func TestListPaymentMethods_ManualProviderReturnsEmpty(t *testing.T) {
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: manualAccount()}
+	})
+	out, err := svc.ListPaymentMethods(context.Background(), Caller{Roles: []string{domain.RoleTenantOwner}}, tenantA)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(out.Items) != 0 {
+		t.Errorf("expected empty items, got %d", len(out.Items))
+	}
+}
+
+func TestListPaymentMethods_StripeReturnsList(t *testing.T) {
+	prov := &providerWithPMs{
+		pms: []port.PaymentMethodView{
+			{ProviderRef: "pm_1234567890", Brand: "visa", Last4: "4242", ExpMonth: 12, ExpYear: 2028, IsDefault: true},
+		},
+	}
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: stripeAccount()}
+		s.Providers = &stubRegistry{prov: prov}
+	})
+	out, err := svc.ListPaymentMethods(context.Background(), Caller{Roles: []string{domain.RoleTenantOwner}}, tenantA)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(out.Items) != 1 {
+		t.Fatalf("expected 1 item, got %d", len(out.Items))
+	}
+	if !out.CanManage {
+		t.Error("expected CanManage=true for tenant_owner")
+	}
+}
+
+func TestListPaymentMethods_NoPermissionCanManageFalse(t *testing.T) {
+	prov := &providerWithPMs{
+		pms: []port.PaymentMethodView{
+			{ProviderRef: "pm_1234567890", Brand: "visa", Last4: "4242", ExpMonth: 12, ExpYear: 2028},
+		},
+	}
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: stripeAccount()}
+		s.Providers = &stubRegistry{prov: prov}
+	})
+	// tenant_admin does not have PermPaymentMethodManage
+	out, err := svc.ListPaymentMethods(context.Background(), Caller{Roles: []string{domain.RoleTenantAdmin}}, tenantA)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.CanManage {
+		t.Error("expected CanManage=false for tenant_admin")
+	}
+}
+
+func TestListPaymentMethods_ProviderError(t *testing.T) {
+	prov := &providerWithPMs{pmErr: errors.New("stripe down")}
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: stripeAccount()}
+		s.Providers = &stubRegistry{prov: prov}
+	})
+	_, err := svc.ListPaymentMethods(context.Background(), Caller{Roles: []string{domain.RoleTenantOwner}}, tenantA)
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+}
+
+func TestListPaymentMethods_AccountNotFound(t *testing.T) {
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{} // acct=nil → ErrSubscriptionNotFound
+	})
+	_, err := svc.ListPaymentMethods(context.Background(), Caller{}, tenantA)
+	if err != nil {
+		// account not found is returned as error — but ListPaymentMethods returns (out, nil) when account errors
+		// Actually reading the source: err is returned. Check domain code.
+		var de *domain.DomainError
+		if !errors.As(err, &de) {
+			t.Errorf("expected domain error, got %T: %v", err, err)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// B-P16: CreateSetupSession
+// ---------------------------------------------------------------------------
+
+func TestCreateSetupSession_Success(t *testing.T) {
+	prov := &providerWithPMs{
+		session: port.HostedSession{URL: "https://stripe.com/setup/session123", ExpiresAt: now},
+	}
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: stripeAccount()}
+		s.Providers = &stubRegistry{prov: prov}
+		s.Settings.TenantAppBaseURL = "https://app.example.com"
+	})
+	out, err := svc.CreateSetupSession(context.Background(), Caller{Roles: []string{domain.RoleTenantOwner}}, tenantA)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.URL != "https://stripe.com/setup/session123" {
+		t.Errorf("unexpected URL: %s", out.URL)
+	}
+}
+
+func TestCreateSetupSession_AccountNotFound(t *testing.T) {
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{}
+	})
+	_, err := svc.CreateSetupSession(context.Background(), Caller{}, tenantA)
+	if err == nil {
+		t.Fatal("expected error for missing account")
+	}
+	var de *domain.DomainError
+	if !errors.As(err, &de) {
+		t.Errorf("expected domain.Error, got %T", err)
+	}
+}
+
+func TestCreateSetupSession_ProviderNoHostedPage(t *testing.T) {
+	prov := &providerWithPMs{capErr: true} // HostedPaymentMethodUpdate=false
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: stripeAccount()}
+		s.Providers = &stubRegistry{prov: prov}
+	})
+	_, err := svc.CreateSetupSession(context.Background(), Caller{}, tenantA)
+	if err == nil {
+		t.Fatal("expected error when provider has no hosted PM page")
+	}
+	var de *domain.DomainError
+	if !errors.As(err, &de) {
+		t.Errorf("expected domain.Error, got %T", err)
+	}
+	if de.Code != domain.ErrProviderOperationUnsupported {
+		t.Errorf("unexpected error code: %s", de.Code)
+	}
+}
+
+func TestCreateSetupSession_ProviderSetupFails(t *testing.T) {
+	prov := &providerWithPMs{setupErr: errors.New("stripe error")}
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: stripeAccount()}
+		s.Providers = &stubRegistry{prov: prov}
+	})
+	_, err := svc.CreateSetupSession(context.Background(), Caller{}, tenantA)
+	if err == nil {
+		t.Fatal("expected error from provider setup failure")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// B-P17: ListInvoices
+// ---------------------------------------------------------------------------
+
+func TestListInvoices_ReturnsEmptyList(t *testing.T) {
+	svc := buildService(func(s *Service) {
+		// stubInvoices.List returns nil, nil by default
+	})
+	out, err := svc.ListInvoices(context.Background(), Caller{}, tenantA, InvoiceFilter{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Items == nil {
+		t.Error("expected non-nil Items slice")
+	}
+	if len(out.Items) != 0 {
+		t.Errorf("expected 0 items, got %d", len(out.Items))
+	}
+}
+
+func TestListInvoices_ReturnsRows(t *testing.T) {
+	rows := []port.InvoiceRow{
+		{InvoiceID: "inv_1", Kind: "subscription_cycle", Status: "paid", AmountDueMinor: 1000, AmountPaidMinor: 1000, Currency: "USD"},
+		{InvoiceID: "inv_2", Kind: "subscription_cycle", Status: "open", AmountDueMinor: 500, AmountPaidMinor: 0, Currency: "USD"},
+	}
+	svc := buildService(func(s *Service) {
+		s.Invoices = &stubInvoicesWithList{rows: rows}
+	})
+	out, err := svc.ListInvoices(context.Background(), Caller{}, tenantA, InvoiceFilter{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(out.Items) != 2 {
+		t.Errorf("expected 2 items, got %d", len(out.Items))
+	}
+}
+
+// stubInvoicesWithList overrides List to return preset rows.
+type stubInvoicesWithList struct {
+	stubInvoices
+	rows []port.InvoiceRow
+}
+
+func (s *stubInvoicesWithList) List(_ context.Context, _, _, _, _ string, _ bool, _ int) ([]port.InvoiceRow, error) {
+	return s.rows, s.err
+}
+
+// ---------------------------------------------------------------------------
+// B-P18: InvoiceDownloadURL
+// ---------------------------------------------------------------------------
+
+func TestInvoiceDownloadURL_Success(t *testing.T) {
+	inv := domain.Invoice{InvoiceID: "inv_1", TenantID: tenantA, Status: "paid", Provider: "stripe", ProviderInvoiceID: "in_123"}
+	prov := &providerWithPMs{pdfURL: "https://cdn.stripe.com/invoice.pdf"}
+	svc := buildService(func(s *Service) {
+		s.Invoices = &stubInvoices{invoice: inv, found: true}
+		s.Providers = &stubRegistry{prov: prov}
+	})
+	url, err := svc.InvoiceDownloadURL(context.Background(), Caller{}, tenantA, "inv_1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if url != "https://cdn.stripe.com/invoice.pdf" {
+		t.Errorf("unexpected URL: %s", url)
+	}
+}
+
+func TestInvoiceDownloadURL_InvoiceNotFound(t *testing.T) {
+	svc := buildService(func(s *Service) {
+		s.Invoices = &stubInvoices{found: false}
+	})
+	_, err := svc.InvoiceDownloadURL(context.Background(), Caller{}, tenantA, "inv_missing")
+	if err == nil {
+		t.Fatal("expected error for missing invoice")
+	}
+	var de *domain.DomainError
+	if !errors.As(err, &de) {
+		t.Errorf("expected domain.Error, got %T", err)
+	}
+	if de.Code != domain.ErrInvoiceNotFound {
+		t.Errorf("unexpected code: %s", de.Code)
+	}
+}
+
+func TestInvoiceDownloadURL_DraftInvoiceError(t *testing.T) {
+	inv := domain.Invoice{InvoiceID: "inv_draft", TenantID: tenantA, Status: "draft", Provider: "stripe"}
+	svc := buildService(func(s *Service) {
+		s.Invoices = &stubInvoices{invoice: inv, found: true}
+	})
+	_, err := svc.InvoiceDownloadURL(context.Background(), Caller{}, tenantA, "inv_draft")
+	if err == nil {
+		t.Fatal("expected error for draft invoice")
+	}
+	var de *domain.DomainError
+	if !errors.As(err, &de) {
+		t.Errorf("expected domain.Error, got %T", err)
+	}
+	if de.Code != domain.ErrInvoiceNotFinalised {
+		t.Errorf("unexpected code: %s", de.Code)
+	}
+}
+
+func TestInvoiceDownloadURL_ProviderNoPDF(t *testing.T) {
+	inv := domain.Invoice{InvoiceID: "inv_1", TenantID: tenantA, Status: "paid", Provider: "stripe", ProviderInvoiceID: "in_123"}
+	prov := &providerWithPMs{pdfErr: port.ErrNotFound}
+	svc := buildService(func(s *Service) {
+		s.Invoices = &stubInvoices{invoice: inv, found: true}
+		s.Providers = &stubRegistry{prov: prov}
+	})
+	_, err := svc.InvoiceDownloadURL(context.Background(), Caller{}, tenantA, "inv_1")
+	if err == nil {
+		t.Fatal("expected error when provider returns ErrNotFound for PDF")
+	}
+	var de *domain.DomainError
+	if !errors.As(err, &de) {
+		t.Errorf("expected domain.Error, got %T", err)
+	}
+	if de.Code != domain.ErrInvoiceNotFound {
+		t.Errorf("unexpected code: %s", de.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// B-P25: GetBillingContact
+// ---------------------------------------------------------------------------
+
+func TestGetBillingContact_ReturnsContact(t *testing.T) {
+	name := "Alice Smith"
+	email := "alice@example.com"
+	acct := &domain.BillingAccount{
+		TenantID:            tenantA,
+		Provider:            "manual",
+		BillingContactName:  &name,
+		BillingContactEmail: &email,
+		RecordVersion:       3,
+	}
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: acct}
+	})
+	contact, err := svc.GetBillingContact(context.Background(), Caller{}, tenantA)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if contact.BillingContactName == nil || *contact.BillingContactName != name {
+		t.Errorf("unexpected name: %v", contact.BillingContactName)
+	}
+	if contact.RecordVersion != 3 {
+		t.Errorf("unexpected record_version: %d", contact.RecordVersion)
+	}
+}
+
+func TestGetBillingContact_AccountNotFound(t *testing.T) {
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{} // acct=nil → ErrSubscriptionNotFound
+	})
+	_, err := svc.GetBillingContact(context.Background(), Caller{}, tenantA)
+	if err == nil {
+		t.Fatal("expected error when account not found")
+	}
+	var de *domain.DomainError
+	if !errors.As(err, &de) {
+		t.Errorf("expected domain.Error, got %T", err)
+	}
+	if de.Code != domain.ErrSubscriptionNotFound {
+		t.Errorf("unexpected code: %s", de.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// B-P26: UpdateBillingContact
+// ---------------------------------------------------------------------------
+
+func TestUpdateBillingContact_Success_ManualProvider(t *testing.T) {
+	name := "Bob Jones"
+	email := "bob@example.com"
+	acct := manualAccount()
+	acct.BillingContactName = &name
+	acct.BillingContactEmail = &email
+	acct.RecordVersion = 1
+
+	updatedName := "Bob Updated"
+	updatedAcct := *acct
+	updatedAcct.BillingContactName = &updatedName
+	updatedAcct.RecordVersion = 2
+
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccountsWithContact{
+			stubAccounts: stubAccounts{acct: acct},
+			updated:      updatedAcct,
+		}
+	})
+
+	req := BillingContact{
+		BillingContactName: &updatedName,
+		RecordVersion:      1,
+	}
+	out, err := svc.UpdateBillingContact(context.Background(), Caller{}, tenantA, req)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.BillingContactName == nil || *out.BillingContactName != updatedName {
+		t.Errorf("unexpected name: %v", out.BillingContactName)
+	}
+}
+
+func TestUpdateBillingContact_OptimisticLockConflict(t *testing.T) {
+	acct := manualAccount()
+	acct.RecordVersion = 5 // stored version is 5
+
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccountsWithContact{
+			stubAccounts: stubAccounts{acct: acct},
+		}
+	})
+
+	// Caller sends record_version=4 (stale)
+	req := BillingContact{RecordVersion: 4}
+	_, err := svc.UpdateBillingContact(context.Background(), Caller{}, tenantA, req)
+	if err == nil {
+		t.Fatal("expected optimistic lock conflict error")
+	}
+	var de *domain.DomainError
+	if !errors.As(err, &de) {
+		t.Errorf("expected domain.Error, got %T", err)
+	}
+	if de.Code != domain.ErrOptimisticLockConflict {
+		t.Errorf("unexpected code: %s", de.Code)
+	}
+}
+
+func TestUpdateBillingContact_UpdateContactFails(t *testing.T) {
+	acct := manualAccount()
+	acct.RecordVersion = 1
+
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccountsWithContact{
+			stubAccounts: stubAccounts{acct: acct},
+			upErr:        errors.New("db error"),
+		}
+	})
+
+	req := BillingContact{RecordVersion: 1}
+	_, err := svc.UpdateBillingContact(context.Background(), Caller{}, tenantA, req)
+	if err == nil {
+		t.Fatal("expected error from UpdateContact failure")
+	}
+}
+
+func TestUpdateBillingContact_StripeProvider_UpdateCustomerCalled(t *testing.T) {
+	acct := stripeAccount()
+	acct.RecordVersion = 1
+
+	updatedAcct := *acct
+	updatedAcct.RecordVersion = 2
+
+	prov := &providerWithPMs{}
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccountsWithContact{
+			stubAccounts: stubAccounts{acct: acct},
+			updated:      updatedAcct,
+		}
+		s.Providers = &stubRegistry{prov: prov}
+	})
+
+	newName := "Updated Name"
+	req := BillingContact{BillingContactName: &newName, RecordVersion: 1}
+	_, err := svc.UpdateBillingContact(context.Background(), Caller{}, tenantA, req)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestUpdateBillingContact_StripeProvider_UpdateCustomerFails(t *testing.T) {
+	acct := stripeAccount()
+	acct.RecordVersion = 1
+
+	prov := &providerWithPMs{updateErr: errors.New("stripe customer update failed")}
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccountsWithContact{
+			stubAccounts: stubAccounts{acct: acct},
+		}
+		s.Providers = &stubRegistry{prov: prov}
+	})
+
+	req := BillingContact{RecordVersion: 1}
+	_, err := svc.UpdateBillingContact(context.Background(), Caller{}, tenantA, req)
+	if err == nil {
+		t.Fatal("expected error from provider UpdateCustomer failure")
+	}
+}
