@@ -134,7 +134,8 @@ env:
   SNS_BILLING_EVENTS_TOPIC_ARN: ""
   GLUE_REGISTRY_NAME: billing-events
   SQS_TENANT_BILLING_QUEUE_URL: ""
-  # usage-billing-q stays off until UsagePeriodClosed is ratified (BL-OQ-24);
+  # usage-billing-q stays off until Usage & Metering registers UsagePeriodClosed in
+  # Glue usage-events and Audit Log filters it out of usage-audit-q (BL-OQ-24 closed, rev 0.79);
   # the queue URL is required only when this is "true".
   USAGE_BILLING_CONSUMER_ENABLED: "false"
   SQS_USAGE_BILLING_QUEUE_URL: ""

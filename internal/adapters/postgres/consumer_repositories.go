@@ -123,23 +123,26 @@ func NewUsageRecordRepository(appPool *pgcommon.Pool) *UsageRecordRepository {
 	return &UsageRecordRepository{pool: appPool}
 }
 
-// Upsert implements port.UsageRecordRepo (§4.2.21: a re-run close replaces
-// the row only when its envelope time is newer).
+// Upsert implements port.UsageRecordRepo (§4.2.21: a re-run close or a
+// correction replaces the row only when it is newer: a higher revision
+// first, then a newer envelope time; a missing revision counts as 0,
+// rev 0.79).
 func (r *UsageRecordRepository) Upsert(ctx context.Context, u domain.UsagePeriodRecord) (bool, error) {
 	var applied bool
 	err := inTx(ctx, r.pool, func(q querier) error {
 		tag, err := q.Exec(ctx, `
 			INSERT INTO usage_period_records (tenant_id, period_start, period_end, tokens_total, api_requests_total,
-			  addon_consumed, limits, source_event_id, source_event_time)
-			VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb, $8::uuid, $9)
+			  addon_consumed, limits, revision, source_event_id, source_event_time)
+			VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb, $10, $8::uuid, $9)
 			ON CONFLICT (tenant_id, period_start) DO UPDATE SET
 			  period_end = EXCLUDED.period_end, tokens_total = EXCLUDED.tokens_total,
 			  api_requests_total = EXCLUDED.api_requests_total, addon_consumed = EXCLUDED.addon_consumed,
-			  limits = EXCLUDED.limits, source_event_id = EXCLUDED.source_event_id,
+			  limits = EXCLUDED.limits, revision = EXCLUDED.revision, source_event_id = EXCLUDED.source_event_id,
 			  source_event_time = EXCLUDED.source_event_time, received_at = now()
-			WHERE usage_period_records.source_event_time < EXCLUDED.source_event_time`,
+			WHERE (coalesce(usage_period_records.revision, 0), usage_period_records.source_event_time)
+			    < (coalesce(EXCLUDED.revision, 0), EXCLUDED.source_event_time)`,
 			u.TenantID, u.PeriodStart, u.PeriodEnd, u.TokensTotal, u.APIRequestsTotal, u.AddonConsumed,
-			jsonText(u.Limits), u.SourceEventID, u.SourceEventTime)
+			jsonText(u.Limits), u.SourceEventID, u.SourceEventTime, u.Revision)
 		applied = tag.RowsAffected() == 1
 		return err
 	})

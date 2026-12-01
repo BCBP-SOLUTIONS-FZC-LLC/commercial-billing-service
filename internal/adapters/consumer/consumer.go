@@ -100,6 +100,7 @@ func usageBilling(uc *app.UsageConsumer, validate Validator, log port.Logger) ev
 			APIRequestsTotal int64           `json:"api_requests_total"`
 			AddonConsumed    int64           `json:"addon_consumed"`
 			Limits           json.RawMessage `json:"limits"`
+			Revision         *int            `json:"revision"`
 		}
 		if err := json.Unmarshal(env.Payload, &d); err != nil {
 			return fmt.Errorf("%w: %w", errSchemaViolation, err)
@@ -109,7 +110,7 @@ func usageBilling(uc *app.UsageConsumer, validate Validator, log port.Logger) ev
 		}
 		return uc.Handle(ctx, app.UsagePeriodClosedEvent{EventID: env.ID, Time: env.Timestamp, Record: domain.UsagePeriodRecord{
 			TenantID: d.TenantID, PeriodStart: d.PeriodStart, PeriodEnd: d.PeriodEnd, TokensTotal: d.TokensTotal,
-			APIRequestsTotal: d.APIRequestsTotal, AddonConsumed: d.AddonConsumed, Limits: d.Limits,
+			APIRequestsTotal: d.APIRequestsTotal, AddonConsumed: d.AddonConsumed, Limits: d.Limits, Revision: d.Revision,
 		}})
 	}
 }

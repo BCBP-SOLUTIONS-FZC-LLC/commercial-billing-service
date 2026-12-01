@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Billing LLD | `commercial-lld-billing-service.md` rev 0.78 (base HLD v0.69). The LLD's §16.1 register is the source of truth for every BL-OQ item; this file holds the per-team detail and actions for the items that are **not closed** |
+| Billing LLD | `commercial-lld-billing-service.md` rev 0.79 (base HLD v0.69). The LLD's §16.1 register is the source of truth for every BL-OQ item; this file holds the per-team detail and actions for the items that are **not closed** |
 | Date | 2026-11-26 (IAM status updated from IAM's replies in the hand-off doc "Billing — IAM Open Items Hand-off", 2026-11-26); Entitlements findings F-5, F-6 and the RP queue-name note added 2026-11-27 (contract check, Billing LLD rev 0.59); Realm Provisioner compatibility check 2026-11-27 at `fac6ea0` (R-1 to R-6, Billing LLD rev 0.63), re-checked after RP #65/#66 at `d3f4e3c` (Billing LLD rev 0.64); Entitlements' fixes for BL-OQ-28 re-checked 2026-11-27 at `13ab5c7` (PR #4, Billing LLD rev 0.62); HLD v0.66 absorbed 2026-11-28 (Billing LLD rev 0.70: BL-OQ-29 and BL-OQ-30 closed, §3.1 done); BL-OQ-31 replies (Entitlements, AuthZ Enrichment, Audit Log) absorbed and BL-OQ-32 added 2026-11-29 (Billing LLD rev 0.76; Entitlements re-checked at `d4def73`, AuthZ at `b1f980b`, Audit Log at `61e112c`); Billing's migrations consolidated into `000001_initial_schema` before the first deployment, 2026-11-29 (Billing LLD rev 0.76; nothing for other teams: SRE runs `cmd/migrate` as before) |
 | From | Commercial Team (Billing) |
 | Deployment state | No service is deployed to any environment. "Done" means merged **and** promoted with each environment (dev → staging → production) |
@@ -49,7 +49,7 @@
 | **AI team** | Model Gateway | BL-OQ-19 (AI-1, AI-3, AI-5) | Token add-ons |
 | **Web / growth** | Signup BFF | BL-OQ-8 | Direct paid signup |
 | **Notification** | Notification service | BL-OQ-12 | Customer emails; price increases for live subscribers |
-| **Usage & Metering** | `commercial-usage-metering-service` | BL-OQ-24; BL-OQ-31 (b) add-on drawdown during trial periods (monthly quota first, then FIFO packs); trial consumption for the BL-OQ-32 report | Billing's usage-record consumer; trial token add-ons |
+| **Usage & Metering** | `commercial-usage-metering-service` | BL-OQ-24 contract **verified** (rev 0.79); before Billing enables its consumer: Glue registration of `UsagePeriodClosed` in `usage-events` (their P8) and Audit Log's `usage-audit-q` filter (D-33), per environment, and their P5 branch merged; BL-OQ-31 (b) add-on drawdown during trial periods (monthly quota first, then FIFO packs); trial consumption for the BL-OQ-32 report | Billing's usage-record consumer; trial token add-ons |
 | **Front end** | Tenant admin UI | BL-OQ-31 (e): add-on screen during a trial, owner only, cap and forfeiture shown | Trial token add-ons in the UI |
 | **Commercial Team (Billing)** | `commercial-billing` | W-8, W-9, W-10 built (not deployed); F-2 header contract; Stripe adapter 1.1.0 certification; Pact provider verification for B-I1 (BL-OQ-8); LLD housekeeping; final approval; BL-OQ-15 (deferred); **BL-OQ-32** monthly trial add-on report **built** (rev 0.77: CronJob `trial-addon-report`, B-O19 CSV; override columns from `trial_addon_cap_history`, rev 0.78) | Its own build; the trial-cost report |
 | Finance, Product, Legal, Security | — | None for sign-off (all closed 2026-11-23). Product + Finance: confirm the BL-OQ-32 columns (delivery decided: B-O19 CSV, rev 0.77) | The trial-cost report |
@@ -378,10 +378,10 @@ Still to verify after deploy: Billing's in-cluster W-2 check (below), Glue-frame
 
 ### 4.9 Usage & Metering — BL-OQ-24, `UsagePeriodClosed` contract
 
-- **What:** Billing consumes `period_start`, `period_end`, `tokens_total`, `api_requests_total`, `addon_consumed`, `limits` (LLD §7.1), taken from the HLD because the Usage & Metering LLD isn't written.
-- **Billing meanwhile:** records are reference-only; nothing is priced from them. A mismatch affects operator and Finance views, not charges.
-- **Action:** confirm the payload in the Usage & Metering LLD and register the schema in Glue `usage-events`.
-- **Done when:** schema registered and Billing's contract test passes against it, before `usage-billing-q` is switched on.
+- **Contract: verified, BL-OQ-24 closed (Billing LLD rev 0.79, 1 Dec 2026).** Hand-off `usage-metering-note-to-billing-usage-period-closed.md`. Usage & Metering LLD rev 0.5 (approved 30 Nov) §7.2.4 and its `api/asyncapi.yaml` (`d290a0a`, branch `feat/usage-metering-p3-p8`) require every field Billing requires (`tenant_id`, `period_start`, `period_end`, `tokens_total`, `api_requests_total`, `limits`; `addon_consumed` always sent), with the same types. Billing's contract test (`test/contract/usage_period_closed_test.go`) vendors their schema (`testdata/producers`, re-vendor from their `main` once P5 merges).
+- **Billing's changes (rev 0.79):** "one per tenant per month" corrected (conversion split, corrections with `revision` + 1); new `usage_period_records.revision`, and the upsert keeps the higher revision, then the newer envelope time (their B-4); `limits` `{}` stored as sent (B-5).
+- **Before `USAGE_BILLING_CONSUMER_ENABLED=true` in an environment (Usage & Metering):** `UsagePeriodClosed` registered in Glue `usage-events` (P8), and Audit Log filtering it out of `usage-audit-q` there (D-33). They will tell Billing per environment.
+- **Done when:** both are confirmed for the environment.
 
 **BL-OQ-31 (b), trial token add-ons:** draw down a trial tenant's add-on balance during the trial as for a paid tenant (monthly quota first, then FIFO packs). ENT-I1 returns only the combined total today; agree with Entitlements the `addon_balance` field (EN-4). Also supply trial consumption and month-boundary resets for the BL-OQ-32 report. **Billing meanwhile:** trial purchases stay off (`FEATURE_TOKEN_ADDONS=false`). **Done when:** the drawdown is live in the environment.
 
@@ -414,7 +414,7 @@ Still to verify after deploy: Billing's in-cluster W-2 check (below), Glue-frame
 | **Trial token add-ons** (`FEATURE_TOKEN_ADDONS=true` with trials) | Token add-ons above · Entitlements `abbe61b` or later (PRs #8 to #11, one release) released and deployed · Usage & Metering trial drawdown (BL-OQ-31 b) · front end (BL-OQ-31 e) |
 | **B-O18 trial cap override** (`FEATURE_TRIAL_CAP_OVERRIDE=true`) | Audit Log `v0.4.0` deployed in that environment (BL-OQ-31 c) · OP-G4 passes there (BL-OQ-31 d, with A-3) |
 | **Price increases for live subscribers** | BL-OQ-12 price-change message |
-| **Usage-record consumer** | BL-OQ-24 |
+| **Usage-record consumer** (`USAGE_BILLING_CONSUMER_ENABLED=true`) | Usage & Metering: Glue registration (P8) and Audit Log's `usage-audit-q` filter (D-33) in the environment; BL-OQ-24 contract closed (rev 0.79) |
 | **Correct audit labels** | A-9 (b), A-10 (c), W-12 deployed |
 | **Correct plan/seats after a reversal** | BL-OQ-27 (a) deployed with RP #63; (b) Entitlements |
 
@@ -479,7 +479,7 @@ A-10 role + PCI names holders ────────────────�
 | — | SB-1 handoff and session held past `expires_at`; SB-3 egress; SB-4 docs | Web / growth | **Done**: merged in BFF PR #7 (`91ade7b`); reviewed by Billing (BFF unit tests 587 pass; B-I1 wire unchanged) |
 | — | SB-2 Pact: broker URL, credentials path, provider name, verification branch (Q2); provider verification in CI | **Billing** | Open: blocks the BFF's consumer contract |
 | BL-OQ-12 | NTF-3 messages | Notification + Commercial | Open |
-| BL-OQ-24 | `UsagePeriodClosed` contract | Usage & Metering | Open (known risk) |
+| BL-OQ-24 | `UsagePeriodClosed` contract | Usage & Metering | **Closed** (rev 0.79); consumer enablement waits on Glue registration and Audit Log D-33 per environment |
 | W-8 | Add-on event publish | Billing | **Built** (Phase 6, `feat/billing-phase-6-flows`): purchase and refund events through the outbox; not deployed; Glue registration per environment open |
 | W-9 | Eligibility read | Billing | **Built** (`adapters/entitlementsclient`, B-P19 / B-P20, LLD §8.7); not deployed; works once Entitlements deploys `e18c0e6` or later (PR #4: F-1, F-2); for trial tenants, `d4def73` or later (PRs #8 + #9, BL-OQ-31 a) |
 | W-10 | Egress to Entitlements | Billing | **Built** in the chart's server NetworkPolicy (namespace `commercial`, pod `commercial-entitlements`, LLD §10.2); not deployed. A NetworkPolicy cannot limit the path: restricting Billing to the one `GET` needs an AuthorizationPolicy on the Entitlements side (open, with F-2) |

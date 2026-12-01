@@ -38,6 +38,10 @@
     },
     "limits": {
       "type": "object"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
     }
   }
 }
