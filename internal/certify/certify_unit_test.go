@@ -609,11 +609,11 @@ func TestNewFakeClock(t *testing.T) {
 
 // randomHex produces a hex string of length 2*n.
 func TestRandomHex(t *testing.T) {
-	h := randomHex(16)
+	h := randomHex()
 	if len(h) != 32 {
-		t.Errorf("randomHex(16): len %d, want 32", len(h))
+		t.Errorf("randomHex(): len %d, want 32", len(h))
 	}
-	h2 := randomHex(16)
+	h2 := randomHex()
 	if h == h2 {
 		t.Error("randomHex produced the same value twice (statistically impossible unless broken)")
 	}

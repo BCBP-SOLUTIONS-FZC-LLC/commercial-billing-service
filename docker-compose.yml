@@ -63,6 +63,26 @@ services:
       - ./scripts/init-floci.sh:/etc/floci/init/ready.d/init-floci.sh:ro
       - ./internal/adapters/eventbus/schemas:/etc/floci/init/schemas:ro
 
+  floci-ui:
+    # Web console for floci — browse SNS/SQS/Glue resources at
+    # http://localhost:4668 instead of the aws CLI. Useful for visually
+    # confirming an event landed in the right queue during manual testing.
+    image: floci/floci-ui:0.9.0
+    ports:
+      - "4668:4668"
+    environment:
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      # FLOCI_ENDPOINT must point to the floci container on the compose network
+      # (not localhost) so the UI's connectivity probe resolves correctly.
+      FLOCI_ENDPOINT: http://floci:4566
+      AWS_ENDPOINT_URL: http://floci:4566
+      PORT: "4668"
+    depends_on:
+      floci:
+        condition: service_healthy
+
   stripe-mock:
     # Stripe API mock for the adapter tests (LLD §14.2).
     image: stripe/stripe-mock:latest

@@ -473,7 +473,6 @@ func (s *stubMoney) Disputes(_ context.Context, _ string) ([]domain.Dispute, err
 
 type stubAdmin struct {
 	port.AdminRepo
-	price domain.PlanPrice
 	cert  domain.Certification
 	found bool
 	err   error
