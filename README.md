@@ -15,7 +15,7 @@ It never holds card data (PCI SAQ A), and it is on no per-request hot path.
 
 **Design:**
 - Refines the Commercial Domain HLD **v0.69**.
-- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.78 (revision history at the top). It is the source of truth for everything here.
+- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.79 (revision history at the top). It is the source of truth for everything here.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) has the diagrams and runtime flows.
 
 **State:**
@@ -1016,7 +1016,7 @@ Tenant reads (B-P1, histories, invoices from Postgres) need no other service, ex
 | Queue | Producer | Events |
 |---|---|---|
 | `tenant-billing-q` | Realm Provisioner (`iam-tenant-events`) | `TenantConverted`, `TenantSuspended`, `TenantReactivated`, `TenantOffboarded` |
-| `usage-billing-q` | Usage & Metering (`usage-events`) | `UsagePeriodClosed` (reference only; contract unverified, BL-OQ-24) |
+| `usage-billing-q` | Usage & Metering (`usage-events`) | `UsagePeriodClosed` (reference only; contract verified, BL-OQ-24 closed in rev 0.79; one or more per tenant per month) |
 
 **Produced** on `billing-events`:
 

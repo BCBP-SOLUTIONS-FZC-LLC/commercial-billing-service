@@ -6,6 +6,13 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Changed (2026-12-01 — LLD rev 0.79: `UsagePeriodClosed` verified, BL-OQ-24 closed)
+
+- Usage & Metering's `UsagePeriodClosed` (their LLD rev 0.5, `d290a0a`) is checked by a new contract test: their schema is vendored in `test/contract/testdata/producers`, and a normal month, both parts of a conversion month, a correction and `limits: {}` pass both schemas and Billing's decoder.
+- "One per tenant per UTC month" corrected in the AsyncAPI and LLD: a conversion month closes two periods, and a correction re-sends a period with `revision` + 1.
+- New nullable column `usage_period_records.revision` and optional AsyncAPI field `revision`; the upsert keeps the higher revision, then the newer envelope time. `limits` may be `{}` and is stored as sent.
+- `USAGE_BILLING_CONSUMER_ENABLED` stays `false` until Usage & Metering registers the schema in Glue and Audit Log filters it out of `usage-audit-q` in the environment.
+
 ### Changed (2026-11-29 — LLD rev 0.78: override history in Billing)
 
 - Audit Log declined AL-3 (D-31), so the trial add-on report's override columns now come from Billing. New append-only tenant table `trial_addon_cap_history` (RLS; `billing_app` `SELECT, INSERT`): B-O18 appends a row in the same transaction as its AL-5 entry; a conversion that removes an override appends one (`source = conversion`, back to the default, no audit entry: PF-3).

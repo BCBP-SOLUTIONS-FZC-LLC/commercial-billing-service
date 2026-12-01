@@ -64,7 +64,8 @@ type UsagePeriodRecord struct {
 	TokensTotal      int64
 	APIRequestsTotal int64
 	AddonConsumed    int64
-	Limits           []byte // JSON object
+	Limits           []byte // JSON object, stored as sent (may be {}: a missing key is unknown, not unlimited)
+	Revision         *int   // Usage & Metering's revision of the period (rev 0.79); nil if absent
 	SourceEventID    string
 	SourceEventTime  time.Time
 }
