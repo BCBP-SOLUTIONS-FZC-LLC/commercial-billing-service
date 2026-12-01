@@ -623,7 +623,8 @@ CREATE TABLE usage_period_records (
   tokens_total        bigint NOT NULL CHECK (tokens_total >= 0),
   api_requests_total  bigint NOT NULL CHECK (api_requests_total >= 0),
   addon_consumed      bigint NOT NULL DEFAULT 0 CHECK (addon_consumed >= 0),
-  limits              jsonb NOT NULL,
+  limits              jsonb NOT NULL,                 -- stored as sent; may be {} (rev 0.79)
+  revision            int CHECK (revision >= 1),     -- Usage & Metering's revision; NULL if absent (rev 0.79)
   source_event_id     uuid NOT NULL,
   source_event_time   timestamptz NOT NULL,
   received_at         timestamptz NOT NULL DEFAULT now(),

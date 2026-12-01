@@ -87,7 +87,7 @@ type Config struct {
 	SQSTenantBillingQueueURL string
 	SQSUsageBillingQueueURL  string
 	// UsageBillingConsumerEnabled starts the usage-billing-q consumer. Off
-	// until Usage & Metering ratifies UsagePeriodClosed (BL-OQ-24); the
+	// until Usage & Metering registers UsagePeriodClosed in Glue (BL-OQ-24, contract closed rev 0.79); the
 	// queue URL is required only when it is on.
 	UsageBillingConsumerEnabled bool
 	SQSMaxReceiveCount          int

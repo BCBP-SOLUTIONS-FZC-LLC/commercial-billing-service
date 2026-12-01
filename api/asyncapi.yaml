@@ -90,7 +90,8 @@ channels:
       - $ref: '#/servers/usageBillingQueue'
     description: |
       Billing's queue on usage-events; SNS filter EventType IN [UsagePeriodClosed].
-      Contract taken from the HLD until the Usage & Metering LLD exists (BL-OQ-24).
+      Contract verified against Usage & Metering LLD rev 0.5 §7.2.4 and its api/asyncapi.yaml
+      UsagePeriodClosedPayload (BL-OQ-24, closed in Billing LLD rev 0.79).
     messages:
       UsagePeriodClosed:
         $ref: '#/components/messages/UsagePeriodClosed'
@@ -299,7 +300,11 @@ components:
       x-owner:
         team: commercial-usage-metering
       title: UsagePeriodClosed (usage-events)
-      summary: Consumed only — one per tenant per UTC month (HLD §8.7).
+      summary: >-
+        Consumed only. One or more per tenant per UTC month: a trial→paid
+        conversion closes two periods with different period_start, and a
+        late correction re-sends the same period_start with revision + 1
+        (Billing LLD §8.12, rev 0.79).
       tags:
         - $ref: '#/components/tags/consumed'
       contentType: application/json
@@ -661,3 +666,14 @@ components:
           minimum: 0
         limits:
           type: object
+          description: >-
+            Stored as sent. May be {} when the period closed before Usage &
+            Metering read the tenant's entitlements; a missing key is unknown,
+            not unlimited (null means unlimited).
+        revision:
+          type: integer
+          minimum: 1
+          description: >-
+            Usage & Metering's revision of this period (1, then + 1 per
+            correction). Billing keeps the highest revision, then the newest
+            envelope time (rev 0.79).

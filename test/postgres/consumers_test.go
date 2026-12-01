@@ -127,6 +127,33 @@ func TestUsagePeriodUpsert(t *testing.T) {
 	if err != nil || tokens != 120 || limits != `{"llm_tokens": 500000}` {
 		t.Fatalf("stored %d %s %v", tokens, limits, err)
 	}
+	// rev 0.79 (Usage & Metering B-4): a higher revision wins even with an
+	// older envelope time; a lower revision never replaces it, however new.
+	two, one := 2, 1
+	revd := func(tokens int64, r *int) domain.UsagePeriodRecord { x := rec(tokens); x.Revision = r; return x }
+	for _, e := range []app.UsagePeriodClosedEvent{
+		{EventID: uuid.NewString(), Time: t1.Add(-time.Hour), Record: revd(130, &two)},
+		{EventID: uuid.NewString(), Time: t1.Add(time.Hour), Record: revd(90, &one)},
+		{EventID: uuid.NewString(), Time: t1.Add(2 * time.Hour), Record: rec(80)}, // no revision: below 2
+	} {
+		if err := uc.Handle(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// B-2: a conversion month's paid part is its own row; B-5: limits {} kept as sent.
+	split := rec(7)
+	split.PeriodStart, split.Limits, split.Revision = start.AddDate(0, 0, 17), []byte(`{}`), &one
+	if err := uc.Handle(ctx, app.UsagePeriodClosedEvent{EventID: uuid.NewString(), Time: t1, Record: split}); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	err = pgcommon.RunInTx(ctx, superPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		return tx.QueryRow(ctx, `SELECT string_agg(to_char(period_start AT TIME ZONE 'UTC', 'MM-DD')||':'||tokens_total||':'||coalesce(revision::text,'-')||':'||limits::text, ' '
+			ORDER BY period_start) FROM usage_period_records WHERE tenant_id = $1`, tenant).Scan(&got)
+	})
+	if err != nil || got != `10-01:130:2:{"llm_tokens": 500000} 10-18:7:1:{}` {
+		t.Fatalf("rows %q %v", got, err)
+	}
 }
 
 // BIL-EVT-6 on the real schema: the worker emits a due seat event built
