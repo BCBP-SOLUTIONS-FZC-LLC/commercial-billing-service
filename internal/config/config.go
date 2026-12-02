@@ -119,6 +119,7 @@ type Config struct {
 	StripeAPIKey         string
 	StripeWebhookSecrets []string
 	StripeAPIVersion     string
+	StripeBaseURL        string // overrides api.stripe.com; set to stripe-mock URL in dev
 	StripeTimeout        time.Duration
 	StripeMaxRPS         int
 	StripeMaxRetries     int
@@ -319,6 +320,7 @@ func LoadFromFor(getenv func(string) string, b Binary) (Config, []Problem) {
 	}
 
 	stripeEnabled := contains(c.EnabledPaymentProviders, "stripe")
+	c.StripeBaseURL = l.str("STRIPE_BASE_URL", "")
 	c.StripeAPIKey = l.secret("STRIPE_API_KEY")
 	if stripeEnabled {
 		l.checkStripeKey(c.AppEnv, c.StripeAPIKey)

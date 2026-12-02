@@ -58,6 +58,7 @@ func (s *Service) subscriptionView(ctx context.Context, c Caller, sub domain.Sub
 		Status: string(sub.Status), AutoRenew: sub.AutoRenew, CurrentPeriodStart: sub.CurrentPeriodStart,
 		CurrentPeriodEnd: sub.CurrentPeriodEnd, CollectionPaused: sub.CollectionPaused, PastDueSince: sub.PastDueSince,
 		CancelledAt: sub.CancelledAt, OpenPurchases: []PurchaseView{}, RecordVersion: sub.RecordVersion,
+		Trial: acct != nil && acct.IAMLifecycle == domain.LifecycleTrial,
 	}
 	renewalUnit := price.UnitAmountMinor
 	if item.ScheduledPriceID != nil && item.ScheduledPriceAt != nil {
