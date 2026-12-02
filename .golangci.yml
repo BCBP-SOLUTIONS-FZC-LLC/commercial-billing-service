@@ -84,8 +84,9 @@ linters:
               desc: "AWS SDK v1 is not used; messaging goes through platform-events"
             - pkg: "github.com/aws/aws-sdk-go/"
               desc: "AWS SDK v1 is not used; messaging goes through platform-events"
-        # The Glue encode codec, which platform-events does not ship yet
-        # (v2.3.0 has only GlueDecodeCodec), is the one exception: only
+        # The Glue encode codec, written when platform-events shipped only
+        # GlueDecodeCodec (v2.4.0 adds GlueCodec; switching is a follow-up,
+        # LLD rev 0.80), is the one exception: only
         # adapters/eventbus names the Glue client and AWS config.
         events-glue:
           files:
