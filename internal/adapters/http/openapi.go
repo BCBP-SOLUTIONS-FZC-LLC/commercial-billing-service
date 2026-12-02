@@ -319,34 +319,41 @@ func (g *schemaGen) withProblem() obj {
 	return g.defs
 }
 
-// swaggerUI is a minimal HTML page that loads Swagger UI from CDN and points
-// it at this service's /openapi.json. No static assets to bundle.
+// swaggerUI is the BCBP-branded Swagger UI page — mirrors iam-org-membership.
+// CSS and JS are served by dedicated handlers so each can set its own
+// Content-Type and Cache-Control without embedding CDN assets.
 const swaggerUI = `<!DOCTYPE html>
 <html>
 <head>
   <title>commercial-billing API</title>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist/swagger-ui.css"/>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"/>
+  <link rel="stylesheet" href="/docs/swagger/index.css"/>
 </head>
 <body>
 <div id="swagger-ui"></div>
-<script src="https://unpkg.com/swagger-ui-dist/swagger-ui-bundle.js"></script>
-<script>
-  SwaggerUIBundle({
-    url: "/openapi.json",
-    dom_id: '#swagger-ui',
-    presets: [SwaggerUIBundle.presets.apis, SwaggerUIBundle.SwaggerUIStandalonePreset],
-    layout: "BaseLayout",
-    deepLinking: true
-  })
-</script>
+<script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-standalone-preset.js"></script>
+<script src="/docs/swagger/swagger-initializer.js"></script>
 </body>
 </html>`
 
+// swaggerSecHeaders adds the same security headers as iam-org-membership.
+func swaggerSecHeaders(c *gin.Context) {
+	c.Header("X-Frame-Options", "DENY")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Security-Policy",
+		"default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com; "+
+			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; "+
+			"img-src 'self' data:; font-src 'self' data: https://fonts.gstatic.com; "+
+			"connect-src 'self'")
+	c.Next()
+}
+
 // DocsRoutes serves the API documents: GET /openapi.json (this document),
 // GET /asyncapi and GET /asyncapi.yaml (§7.6), and GET /docs/swagger/index.html
-// (Swagger UI). They carry no tenant data.
+// (BCBP-branded Swagger UI — mirrors iam-org-membership). They carry no tenant data.
 func DocsRoutes(asyncAPI []byte) func(gin.IRouter) {
 	openAPI := OpenAPI()
 	return func(r gin.IRouter) {
@@ -354,6 +361,10 @@ func DocsRoutes(asyncAPI []byte) func(gin.IRouter) {
 		yaml := func(c *gin.Context) { c.Data(http.StatusOK, "application/yaml", asyncAPI) }
 		r.GET("/asyncapi", yaml)
 		r.GET("/asyncapi.yaml", yaml)
-		r.GET("/docs/swagger/index.html", func(c *gin.Context) { c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(swaggerUI)) })
+		r.GET("/docs/swagger/index.html", swaggerSecHeaders, func(c *gin.Context) {
+			c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(swaggerUI))
+		})
+		r.GET("/docs/swagger/index.css", swaggerSecHeaders, SwaggerThemeHandler)
+		r.GET("/docs/swagger/swagger-initializer.js", swaggerSecHeaders, SwaggerInitializerHandler)
 	}
 }

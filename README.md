@@ -15,7 +15,7 @@ It never holds card data (PCI SAQ A), and it is on no per-request hot path.
 
 **Design:**
 - Refines the Commercial Domain HLD **v0.69**.
-- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.79 (revision history at the top). It is the source of truth for everything here.
+- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.80 (revision history at the top). It is the source of truth for everything here.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) has the diagrams and runtime flows.
 
 **State:**
@@ -356,9 +356,9 @@ Binaries are built into `bin/` (`make build`); never commit one. `.gitignore` al
 
 | Library | Version | Used for |
 |---|---|---|
-| `platform-gincommon/v2` | v2.7.0 | HTTP middleware, RFC 9457 problems, logger, metrics registry and types, tracing |
-| `platform-pgcommon/v2` | v2.0.2 | Pools, GUC binding, transactions with retry, SQLSTATE helpers, migration runner |
-| `platform-events/v2` | v2.3.0 | Envelope, ordered outbox and runner, SNS publisher, SQS consumers, DLQ, inbox dedup, Glue decode |
+| `platform-gincommon/v2` | v2.8.0 | HTTP middleware, RFC 9457 problems, logger, metrics registry and types, tracing |
+| `platform-pgcommon/v2` | v2.1.0 | Pools, GUC binding, transactions with retry, SQLSTATE helpers, migration runner |
+| `platform-events/v2` | v2.4.0 | Envelope, ordered outbox and runner, SNS publisher, SQS consumers, DLQ, inbox dedup, Glue decode |
 | `platform-audit` | v0.1.2 | AL-5 audit entries in outbox mode, delivery runner |
 | `stripe-go/v87` | v87.2.0 (Stripe API `2026-11-18.endive`) | Stripe adapter only (adapter version 1.1.0, re-certification pending) |
 | `gin-gonic/gin` | v1.12.0 | HTTP engine (built with `gin.New()`, never `gin.Default()`) |
