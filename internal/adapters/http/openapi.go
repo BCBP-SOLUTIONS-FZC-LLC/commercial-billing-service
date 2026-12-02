@@ -358,9 +358,8 @@ func DocsRoutes(asyncAPI []byte) func(gin.IRouter) {
 	openAPI := OpenAPI()
 	return func(r gin.IRouter) {
 		r.GET("/openapi.json", func(c *gin.Context) { c.Data(http.StatusOK, "application/json", openAPI) })
-		yaml := func(c *gin.Context) { c.Data(http.StatusOK, "application/yaml", asyncAPI) }
-		r.GET("/asyncapi", yaml)
-		r.GET("/asyncapi.yaml", yaml)
+		r.GET("/asyncapi", swaggerSecHeaders, AsyncAPIPageHandler)
+		r.GET("/asyncapi.yaml", AsyncAPIYAMLHandler(asyncAPI))
 		r.GET("/docs/swagger/index.html", swaggerSecHeaders, func(c *gin.Context) {
 			c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(swaggerUI))
 		})
