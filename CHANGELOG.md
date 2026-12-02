@@ -6,6 +6,11 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Changed (2026-12-02 — LLD rev 0.80: dependencies upgraded)
+
+- Shared platform libraries to their latest releases: `platform-gincommon/v2` v2.8.0, `platform-pgcommon/v2` v2.1.0, `platform-events/v2` v2.4.0 (all additive). `platform-audit` v0.1.2, `gin` v1.12.0, OpenTelemetry v1.47.0, `stripe-go/v87` v87.2.0 and Go 1.26.11 were already the latest.
+- Every other module upgraded (`go get -u ./...`, `go get -u tool`), including the AWS SDK v2, `validator` and golangci-lint v2.15.0. No code, contract, schema, config or behaviour change.
+
 ### Changed (2026-12-01 — LLD rev 0.79: `UsagePeriodClosed` verified, BL-OQ-24 closed)
 
 - Usage & Metering's `UsagePeriodClosed` (their LLD rev 0.5, `d290a0a`) is checked by a new contract test: their schema is vendored in `test/contract/testdata/producers`, and a normal month, both parts of a conversion month, a correction and `limits: {}` pass both schemas and Billing's decoder.

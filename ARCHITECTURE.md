@@ -2,7 +2,7 @@
 
 This document describes the internal structure, dependency rules and runtime data flows of `commercial-billing-service`.
 
-`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.26.11), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.69** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.79). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
+`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.26.11), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.69** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.80). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
 
 **What Billing owns:**
 - subscriptions, renewals and seat licensing;
@@ -1031,7 +1031,7 @@ A service consuming `billing.events` must:
 
 **Gaps known in this repository:**
 - **Caches:** the price-book and I-11 display caches of LLD §6 are not implemented (see Cache strategy).
-- **Glue encoder:** it is Billing's own (`adapters/eventbus/glue_codec.go`), because platform-events v2.3.0 ships only a decoder.
+- **Glue encoder:** it is Billing's own (`adapters/eventbus/glue_codec.go`), written when platform-events shipped only a decoder. platform-events v2.4.0 adds `GlueCodec`; switching to it is a follow-up (LLD rev 0.80).
 - **Tracing exception:** `adapters/observability` still names OpenTelemetry types for span attributes, links and the log span id, because gincommon has no helper for them yet.
 - **`Retry-After`** is set by Billing because gincommon has no header hook.
 
