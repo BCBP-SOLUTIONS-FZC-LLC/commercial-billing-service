@@ -78,6 +78,7 @@ help:
 	@echo ""
 	@echo "Tests"
 	@echo "  make test              - all packages with -race: unit, HTTP, contract, observability (no Docker)"
+	@echo "  make test-ci           - test with race detector + coverage (used in CI)"
 	@echo "  make test-unit         - same as test, without -race and verbose"
 	@echo "  make test-integration  - every ./test/... suite with tag integration (Docker)"
 	@echo "  make test-postgres     - RLS, constraints, triggers, repositories (Docker)"
@@ -278,6 +279,40 @@ test-helm:
 
 .PHONY: race
 race: test test-integration
+
+# test-ci: unit + integration suites with race detector and coverage profiles,
+# merged into a single coverage.out — mirrors iam-org-membership's test-ci.
+# Used by CI; requires Docker (testcontainers).
+.PHONY: test-ci
+test-ci: | .coverage
+	$(MAKE) -j2 _test-unit-ci _test-integration-ci
+	$(MAKE) _merge-coverage-ci
+
+.PHONY: _test-unit-ci
+_test-unit-ci: | .coverage
+	$(GO) test ./... \
+	  -race -count=1 -timeout 180s \
+	  -coverpkg=$(COVER_PKG_LIST) \
+	  -coverprofile=.coverage/unit.out
+
+.PHONY: _test-integration-ci
+_test-integration-ci: | .coverage
+	$(GO) test $(TEST_INT_PKGS) \
+	  -tags=integration -race -count=1 -timeout 1200s -p $(INT_PARALLEL) \
+	  -coverpkg=$(COVER_PKG_LIST) \
+	  -coverprofile=.coverage/integration.out
+
+.PHONY: _merge-coverage-ci
+_merge-coverage-ci:
+	@mkdir -p .coverage
+	@$(GO) tool covdata merge -i=.coverage -o=.coverage/merged 2>/dev/null || \
+	  awk 'FNR==1 && /^mode:/ { if (!mode) { print; mode=1 } next } { print }' \
+	    .coverage/unit.out .coverage/integration.out > coverage.out
+	@[ -f coverage.out ] || cp .coverage/unit.out coverage.out
+	@$(GO) tool cover -func=coverage.out | tail -1
+
+.coverage:
+	@mkdir -p .coverage
 
 # Coverage over the production packages. `cover` is the Docker-free suites;
 # `cover-all` adds the integration suites in the same run, so one profile
