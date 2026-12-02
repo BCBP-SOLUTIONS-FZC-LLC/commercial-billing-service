@@ -9,6 +9,10 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: devpassword
       POSTGRES_DB: billing
+      # Allow connections from Docker Desktop host gateway (192.168.65.x on
+      # new Docker Desktop for Mac). NEVER use trust in production.
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_INITDB_ARGS: "--auth-host=trust --auth-local=trust"
     ports:
       - "5634:5432"
     volumes:
