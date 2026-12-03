@@ -355,13 +355,12 @@ The `docs-consistency-reviewer` Claude Code agent checks a diff against this lis
 
 | Form | Use |
 |---|---|
-| `feat/billing-phase-<n>-<slug>` | Implementation phases 0–8 |
 | `feat/<topic>` | New capability outside a phase |
 | `fix/<topic>` | Bug fix |
 | `docs/<topic>` | Documentation and LLD only, e.g. `docs/billing-lld-rev-0.14-signoff` |
 | `chore/<topic>` | Dependencies, tooling, CI, refactors with no behavioural change |
 
-**Base branch:** the phase branches are stacked (each phase on the previous one), and `main` holds only the LLD until they merge. Base new work on the current phase branch, not `main`, and say which one in the PR.
+**Base branch:** `main`. The stacked `feat/billing-phase-*` branches were merged and deleted, so branch from an up-to-date `main` and open the PR against it.
 
 **Never** commit to `main`, force-push a shared branch, or merge your own PR.
 

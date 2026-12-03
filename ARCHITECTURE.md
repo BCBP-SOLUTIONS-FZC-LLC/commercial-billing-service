@@ -2,7 +2,7 @@
 
 This document describes the internal structure, dependency rules and runtime data flows of `commercial-billing-service`.
 
-`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.27.4), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.69** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.83). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
+`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.27.4), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.69** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.84). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
 
 **What Billing owns:**
 - subscriptions, renewals and seat licensing;
@@ -39,7 +39,7 @@ A fourth binary, `cmd/certify`, is the provider certification suite. It is an op
 - notifications (Notification);
 - card data, which stays with the provider: the browser tokenises it, and no PAN, CVV or expiry ever reaches Billing.
 
-**State:** Phases 0–8 are implemented. Phases 0–5 are on the stacked branches `feat/billing-phase-0-scaffolding` … `feat/billing-phase-5-api`; phases 6–8 and all later work, including the fixes from two production-readiness review rounds (LLD rev 0.59 and 0.60), are on `feat/billing-phase-6-flows`. `main` holds only the LLD. Nothing is deployed to any environment.
+**State:** Phases 0–8 are implemented and merged to `main`, with all later work, including the fixes from two production-readiness review rounds (LLD rev 0.59 and 0.60). Nothing is deployed to any environment.
 
 ---
 

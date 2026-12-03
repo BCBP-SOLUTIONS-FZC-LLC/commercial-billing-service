@@ -6,6 +6,10 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Changed (2026-12-04 — LLD rev 0.84: repository state)
+
+- Documentation said the code sat on stacked `feat/billing-phase-*` branches and `main` held only the LLD. All phases are merged to `main` and the branches are deleted: README, ARCHITECTURE, CONTRIBUTING (base branch is `main`), `.claude/CLAUDE.md`, VERSIONING (release blocker 1 removed and the rest renumbered), the LLD status and deployment-stage lines, and open item W-8 are corrected.
+
 ### Changed (2026-12-03 — LLD rev 0.83: latest Go, Postgres and local images)
 
 - Go 1.26.11 → **1.27.4** (`go.mod`, the Dockerfile builder re-pinned by digest, `make pin-base-images`); every module and tool at its latest release.
