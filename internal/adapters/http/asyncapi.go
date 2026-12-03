@@ -88,7 +88,7 @@ type asyncRef struct {
 }
 
 type asyncSchema struct {
-	Type          string               `yaml:"type"`
+	Type          schemaType           `yaml:"type"`
 	Required      []string             `yaml:"required"`
 	Properties    map[string]asyncProp `yaml:"properties"`
 	PropertyOrder []string
@@ -116,8 +116,29 @@ func (s *asyncSchema) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
+// schemaType accepts a JSON Schema "type" given as a string or as a union list
+// such as [integer, 'null'] (rendered "integer | null").
+type schemaType string
+
+func (t *schemaType) UnmarshalYAML(value *yaml.Node) error {
+	if value.Kind == yaml.SequenceNode {
+		parts := make([]string, 0, len(value.Content))
+		for _, n := range value.Content {
+			parts = append(parts, n.Value)
+		}
+		*t = schemaType(strings.Join(parts, " | "))
+		return nil
+	}
+	var s string
+	if err := value.Decode(&s); err != nil {
+		return err
+	}
+	*t = schemaType(s)
+	return nil
+}
+
 type asyncProp struct {
-	Type    string     `yaml:"type"`
+	Type    schemaType `yaml:"type"`
 	Format  string     `yaml:"format"`
 	Desc    string     `yaml:"description"`
 	Example any        `yaml:"example"`
@@ -630,13 +651,13 @@ func asyncPropType(p *asyncProp) string {
 	if p.Ref != "" {
 		return strings.TrimPrefix(p.Ref, "#/components/schemas/")
 	}
-	t := p.Type
+	t := string(p.Type)
 	if p.Format != "" {
 		t += "(" + p.Format + ")"
 	}
 	if p.Type == "array" && p.Items != nil {
 		if p.Items.Type != "" {
-			t = "array<" + p.Items.Type + ">"
+			t = "array<" + string(p.Items.Type) + ">"
 		} else if p.Items.Ref != "" {
 			t = "array<" + strings.TrimPrefix(p.Items.Ref, "#/components/schemas/") + ">"
 		}
