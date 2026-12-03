@@ -6,6 +6,13 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Fixed (2026-12-03 — LLD rev 0.82: security review)
+
+- **`client_secret` (BIL-API-4):** the 3-D Secure secret was stored in `client_action` and in the idempotency record, and returned by B-P8, B-P9, B-P21 and B-P22 to any `billing.view` holder. It is now returned in the synchronous `202` of B-P4, B-P7 and B-P20 only; rows keep `{"type":"3ds"}`, the read views drop it (also from rows an older build wrote), and the idempotency record redacts it. A lost secret is resumed through B-P23. No schema change.
+- **Documentation pages:** `/asyncapi` and `/docs/swagger/*` send `Referrer-Policy: no-referrer` and `base-uri`/`form-action`/`frame-ancestors 'none'`; `/asyncapi` drops Google Fonts and escapes every spec name written into an attribute (copy cells use `data-copy`, not inline JS); the Swagger page pins swagger-ui-dist 5.36.0 with SRI and a path-scoped CSP.
+- **Architecture:** the http adapter no longer imports `api` (`make arch-lint` was failing); the router passes the AsyncAPI bytes to the page handler.
+- **Decided against:** the customer idempotency key `bsub:<id>:customer` stays (a tenant-derived key would lock out a corrected retry for 24 h; see LLD rev 0.82).
+
 ### Changed (2026-12-03 — LLD rev 0.81: local stack and documentation pages)
 
 - **Fixed:** `GET /asyncapi` returned 500 because the page parser rejected union schema types (`type: [integer, 'null']`); it now renders them as `integer | null`. `/asyncapi` is the HTML page, `/asyncapi.yaml` the raw document; the e2e test checks both.

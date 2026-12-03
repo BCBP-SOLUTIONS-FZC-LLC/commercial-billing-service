@@ -15,7 +15,7 @@ It never holds card data (PCI SAQ A), and it is on no per-request hot path.
 
 **Design:**
 - Refines the Commercial Domain HLD **v0.69**.
-- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.81 (revision history at the top). It is the source of truth for everything here.
+- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.82 (revision history at the top). It is the source of truth for everything here.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) has the diagrams and runtime flows.
 
 **State:**
@@ -789,7 +789,7 @@ Publishing the same `TenantConverted` again (same envelope `id`) does nothing: `
 
 | Area | Control |
 |---|---|
-| PCI scope | SAQ A. No PAN, CVV, expiry, provider key or webhook secret in any table, log, event, span or error (`BIL-PCI-2`); ledger payloads allow-listed (`BIL-PCI-3`); `client_secret` only in the 3-D Secure action returned to the payer (`BIL-API-4`) |
+| PCI scope | SAQ A. No PAN, CVV, expiry, provider key or webhook secret in any table, log, event, span or error (`BIL-PCI-2`); ledger payloads allow-listed (`BIL-PCI-3`); `client_secret` only in the synchronous 3-D Secure action returned to the payer, never stored or readable (`BIL-API-4`, rev 0.82) |
 | Provider code isolation | stripe-go only in `adapters/provider/stripe` (`BIL-PCI-1`) |
 | Webhooks | Signature, tolerance, `livemode` verified before storage; tenant from Billing's mapping; state re-read from the provider (`BIL-PAY-2..4`); gateway rate limit 50 rps per client IP |
 | Purchase settlement | One provider invoice settles at most one purchase (`BIL-PAY-6`); a purchase is granted only for an invoice paid in its amount and currency, otherwise parked for an operator (`BIL-PAY-7`, `BillingPaymentParked`) |

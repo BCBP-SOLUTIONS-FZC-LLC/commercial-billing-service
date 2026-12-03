@@ -22,7 +22,7 @@ This file provides guidance to Claude Code when working with **commercial-billin
 
 **Status:** Phases 0–8 are implemented. Phases 0–5 sit on the stacked branches `feat/billing-phase-0-scaffolding` … `feat/billing-phase-5-api`; phases 6–8 and all later work (platform-library routing, RFC 9457, observability standard, tests, CI/CD, and the two production-readiness review rounds of LLD rev 0.59 and 0.60) are on `feat/billing-phase-6-flows`. `main` holds only the LLD. Nothing is deployed to any environment. Go-live still waits on cross-team items (`docs/lld/billing-open-items.md`), the Stripe adapter 1.1.0 certification and the LLD §20.10 checks.
 
-**LLD:** `docs/lld/commercial-lld-billing-service.md` (rev 0.81 at the time of writing; read the header) is the source of truth. **Implement what it says; don't invent endpoints, fields, events, statuses or config.** Open items and hand-offs to other teams: `docs/lld/billing-open-items.md` (there is no `docs/handoff/` directory any more). Invariant coverage: `docs/invariants-coverage.md`.
+**LLD:** `docs/lld/commercial-lld-billing-service.md` (rev 0.82 at the time of writing; read the header) is the source of truth. **Implement what it says; don't invent endpoints, fields, events, statuses or config.** Open items and hand-offs to other teams: `docs/lld/billing-open-items.md` (there is no `docs/handoff/` directory any more). Invariant coverage: `docs/invariants-coverage.md`.
 
 Detail lives in the topic files next to this one:
 - `key-files.md`: per-file notes;
@@ -99,7 +99,7 @@ make ci               # fmt-check vet lint arch-lint guards test build
 Each invariant is referenced by ID in a comment at its enforcement point and has a test whose name contains the ID (e.g. `TestBIL_SEAT_3_…`). Update `docs/invariants-coverage.md` in the same change.
 
 - **Money:** `domain.Money{AmountMinor int64, Currency}` everywhere; never `float64`. Fallback proration uses `math/big` and rounds half-up once at the end (§8.5.3, `BIL-SEAT-5`).
-- **PCI (`BIL-PCI-1..3`, `BIL-API-4`):** no PAN, CVV, expiry, provider key or webhook secret in any table, log, event, span or error. `client_secret` only in the 3-D Secure action object returned to the caller that started the payment. The ledger payload is allow-listed.
+- **PCI (`BIL-PCI-1..3`, `BIL-API-4`):** no PAN, CVV, expiry, provider key or webhook secret in any table, log, event, span or error. `client_secret` only in the synchronous 3-D Secure action returned to the caller that started the payment; never stored, never on a read (rev 0.82). The ledger payload is allow-listed.
 - **`BIL-CONC-1`:** every write to a subscription, item, schedule, purchase or saga first takes the per-tenant advisory lock (`Service.locked`).
 - **`BIL-CONC-2` / `BIL-OPS-3`:** no provider, IAM or Entitlements HTTP call inside an open transaction. Commit intent → call outside → commit outcome under the lock with a re-read.
 - **`BIL-EVT-2` / `BIL-EVT-5`:** a state change and its event commit in one transaction through the ordered outbox keyed by `tenant_id`; nothing is published outside the outbox. Audit (AL-5) goes in the same transaction through the `AuditWriter` port.

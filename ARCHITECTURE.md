@@ -2,7 +2,7 @@
 
 This document describes the internal structure, dependency rules and runtime data flows of `commercial-billing-service`.
 
-`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.26.11), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.69** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.81). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
+`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.26.11), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.69** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.82). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
 
 **What Billing owns:**
 - subscriptions, renewals and seat licensing;
@@ -851,7 +851,7 @@ Full table: LLD §9.5. Runbooks: [`docs/runbooks/`](docs/runbooks/) (27 files: a
 
 | Invariant | Rule |
 |---|---|
-| `BIL-PCI-1..3`, `BIL-API-4` | No card data, provider key or webhook secret anywhere; `client_secret` only in the 3-D Secure action returned to the payer; stripe-go only in the Stripe adapter |
+| `BIL-PCI-1..3`, `BIL-API-4` | No card data, provider key or webhook secret anywhere; `client_secret` only in the synchronous 3-D Secure action returned to the payer, never stored or readable (rev 0.82); stripe-go only in the Stripe adapter |
 | `BIL-CONC-1`, `BIL-CONC-2` | Per-tenant lock on every write; no HTTP inside a transaction |
 | `BIL-EVT-2`, `BIL-EVT-5` | State and event in one transaction, ordered per tenant through the outbox |
 | `BIL-PAY-1..7` | Ledger first, verify, resolve tenant from Billing's mapping, re-read, per-tenant order; one invoice settles at most one purchase; a purchase is granted only for an invoice paid in its amount and currency |
