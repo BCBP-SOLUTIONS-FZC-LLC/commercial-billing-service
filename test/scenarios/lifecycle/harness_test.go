@@ -4,7 +4,7 @@
 // (conversion §8.1, direct signup §8.3, cancellation / dunning /
 // reactivation §8.8–§8.9, suspension §8.10, offboarding §8.8.4, operator
 // stub and saga actions B-O1 / B-O9) through their edge and failure paths
-// on the shared harness (test/testkit): the real app.Service on Postgres 17
+// on the shared harness (test/testkit): the real app.Service on Postgres 19
 // with the production roles. Failures are injected at the port boundary by
 // thin decorators around the real repositories, so every assertion is on
 // what the service committed (or did not), what it asked the provider and

@@ -2,7 +2,7 @@
 
 This document describes the internal structure, dependency rules and runtime data flows of `commercial-billing-service`.
 
-`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.26.11), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.69** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.82). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
+`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.27.4), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.69** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.83). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
 
 **What Billing owns:**
 - subscriptions, renewals and seat licensing;
@@ -517,7 +517,7 @@ Billing has **no shared cache**. Money, seat and status state is always read fro
 ## Data model
 
 **Database:**
-- one Postgres 17 database, with PgBouncer in transaction mode for the app pool; migrations go direct;
+- one Postgres 19 database, with PgBouncer in transaction mode for the app pool; migrations go direct;
 - **28 Billing tables**, plus platform-events' `outbox_events`, `outbox_dead_letters` and `processed_events`, and platform-audit's `pending_audit_entries`;
 - one migration, `000001_initial_schema` (`internal/adapters/postgres/migrations`), applied after the library schemas (LLD §4.4); the twelve migrations of revs 0.31 to 0.75 were consolidated into it before the first deployment (LLD rev 0.76), with the same schema. It narrows `EXECUTE` on the RLS helpers (`rls_check_tenant` for `billing_app`, `admin_readonly` and `billing_audit_drainer` only) and includes `quota_addon_purchases.trial_purchase` and the tables `trial_addon_caps` (LLD rev 0.75), `trial_addon_reports` (LLD rev 0.78) and `trial_addon_cap_history` (LLD rev 0.78).
 
@@ -870,7 +870,7 @@ Full table: LLD §9.5. Runbooks: [`docs/runbooks/`](docs/runbooks/) (27 files: a
 
 ### Container image — three binaries
 
-`Dockerfile`: a two-stage build on `golang:1.26.11-alpine`, then `gcr.io/distroless/static-debian13:nonroot`, running as a non-root user. The image contains:
+`Dockerfile`: a two-stage build on `golang:1.27.4-alpine`, then `gcr.io/distroless/static-debian13:nonroot`, running as a non-root user. The image contains:
 - `/commercial-billing`, the server and the entrypoint;
 - `/jobs`, used by the CronJobs (`--job=<name>`);
 - `/migrate`, used by the migrate hook Job.
@@ -935,8 +935,8 @@ A change under `internal/adapters/provider/<name>/`, or of the pinned provider A
 | Bus | `test/bus` (tag `integration`) | Docker (floci) | Framed publish, ordered delivery, consumption with dedup and DLQ, Glue codec |
 | Stripe | `test/stripemock` (tag `integration`) | Docker (stripe-mock) | The Stripe adapter against the mock |
 | Certification | `test/certify` (tag `integration`) | Docker | The `cert-1.1` suite end to end |
-| Scenarios | `test/scenarios/{commerce,jobs,lifecycle}` (tag `integration`) | Docker | Less-travelled use-case paths on Postgres 17 with the production roles (`test/testkit`): scripted provider outcomes and errors, IAM and Entitlements answers, storage faults injected at the ports; each refusal, rollback and retry asserted against the database, outbox and provider calls |
-| End to end | `test/e2e` (tag `integration`) | Docker | The production router and middleware over HTTP on the real `Service` and Postgres 17 (production roles, RLS); only the outbound world is faked (`test/testkit`). Error shape, tenant isolation, role matrix, operator gate, B-I1 caller and key, B-W1 signature and ledger, idempotent replay and concurrent duplicates, the route catalogue |
+| Scenarios | `test/scenarios/{commerce,jobs,lifecycle}` (tag `integration`) | Docker | Less-travelled use-case paths on Postgres 19 with the production roles (`test/testkit`): scripted provider outcomes and errors, IAM and Entitlements answers, storage faults injected at the ports; each refusal, rollback and retry asserted against the database, outbox and provider calls |
+| End to end | `test/e2e` (tag `integration`) | Docker | The production router and middleware over HTTP on the real `Service` and Postgres 19 (production roles, RLS); only the outbound world is faked (`test/testkit`). Error shape, tenant isolation, role matrix, operator gate, B-I1 caller and key, B-W1 signature and ledger, idempotent replay and concurrent duplicates, the route catalogue |
 | Helm | `test/helm` (tag `helm`) | helm | Chart contract |
 | Staging | `scripts/testclock` | Staging + Stripe test mode | Test Clock scenarios: renewals, dunning, suspension across renewal, repricing |
 
@@ -998,7 +998,7 @@ A service consuming `billing.events` must:
 
 | Command | What |
 |---|---|
-| `make docker-up` | Postgres 17 `:5634`, PgBouncer `:5633`, floci (SNS/SQS/Glue) `:4667`, stripe-mock `:12111`, plus the dependency containers (org-membership `:8083`, realm-provisioner `:8081`, entitlements `:8280`, audit-log `:8082`, catalog stub, Valkey `:6390`; amd64-only images) |
+| `make docker-up` | Postgres 19 `:5634`, PgBouncer `:5633`, floci (SNS/SQS/Glue) `:4667`, stripe-mock `:12111`, plus the dependency containers (org-membership `:8083`, realm-provisioner `:8081`, entitlements `:8280`, audit-log `:8082`, catalog stub, Valkey `:6390`; amd64-only images) |
 | `make docker-up-min` | Only Postgres, PgBouncer, floci and stripe-mock: enough for `make run` |
 | `make docker-clean` | Prune stopped containers, unused images and the build cache after a test run |
 | `make migrate`, `make run` | Migrate and run against `.env` (copy from `.env-example`) |

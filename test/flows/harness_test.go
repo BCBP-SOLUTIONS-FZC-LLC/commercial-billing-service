@@ -1,6 +1,6 @@
 //go:build integration
 
-// Package flows_test runs the §8 business flows on Postgres 17 with the
+// Package flows_test runs the §8 business flows on Postgres 19 with the
 // production roles, against fake provider and IAM adapters that record
 // every call (LLD §14.2). Each test uses its own tenant.
 package flows_test
@@ -37,7 +37,7 @@ func TestMain(m *testing.M) { os.Exit(run(m)) }
 
 func run(m *testing.M) int {
 	ctx := context.Background()
-	pg, err := tcpostgres.Run(ctx, "postgres:17-alpine",
+	pg, err := tcpostgres.Run(ctx, "postgres:19-alpine",
 		tcpostgres.WithDatabase("billing"), tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword("testpassword"),
 		tcpostgres.WithInitScripts("../../scripts/init-db.sql"),
 		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(90*time.Second)))

@@ -24,7 +24,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 )
 
-// Shared containers: a scratch Postgres 17 server (superuser DSN, the run
+// Shared containers: a scratch Postgres 19 server (superuser DSN, the run
 // creates its own databases) and stripe-mock.
 var (
 	serverDSN  string
@@ -33,7 +33,7 @@ var (
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
-	pg, err := tcpostgres.Run(ctx, "postgres:17-alpine", tcpostgres.WithDatabase("postgres"),
+	pg, err := tcpostgres.Run(ctx, "postgres:19-alpine", tcpostgres.WithDatabase("postgres"),
 		tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword("testpassword"),
 		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(90*time.Second)))
 	if err != nil {

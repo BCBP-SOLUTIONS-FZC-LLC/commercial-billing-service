@@ -6,6 +6,13 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Changed (2026-12-03 — LLD rev 0.83: latest Go, Postgres and local images)
+
+- Go 1.26.11 → **1.27.4** (`go.mod`, the Dockerfile builder re-pinned by digest, `make pin-base-images`); every module and tool at its latest release.
+- **Postgres 19** (`postgres:19-alpine`, was 17) in `docker-compose.yml` and every testcontainers suite. The PostgreSQL 18+ images keep the cluster in `/var/lib/postgresql/<major>/docker`, so the compose volume is now mounted at `/var/lib/postgresql`; an existing Postgres 17 volume must be recreated once (`make docker-reset`).
+- floci 2.1.0 → 2.6.0, Valkey 7 → 9, WireMock 3.5.4 → 3.13.2. `pgbouncer`, `stripe-mock` and the `:main` IAM/Entitlements images already track the latest tag.
+- All 33 test packages pass on Postgres 19. Production's Postgres and Go versions are Platform-SRE's decision (open item VER-1).
+
 ### Fixed (2026-12-03 — LLD rev 0.82: security review)
 
 - **`client_secret` (BIL-API-4):** the 3-D Secure secret was stored in `client_action` and in the idempotency record, and returned by B-P8, B-P9, B-P21 and B-P22 to any `billing.view` holder. It is now returned in the synchronous `202` of B-P4, B-P7 and B-P20 only; rows keep `{"type":"3ds"}`, the read views drop it (also from rows an older build wrote), and the idempotency record redacts it. A lost secret is resumed through B-P23. No schema change.

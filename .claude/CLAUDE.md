@@ -4,11 +4,11 @@ This file provides guidance to Claude Code when working with **commercial-billin
 
 ## What This Repo Is
 
-`commercial-billing` owns subscriptions, renewals, seat licensing, token add-ons, payment-provider integration (Stripe, `manual`), invoices, refunds and adjustments, and the billing lifecycle events (Go module `github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.26.11).
+`commercial-billing` owns subscriptions, renewals, seat licensing, token add-ons, payment-provider integration (Stripe, `manual`), invoices, refunds and adjustments, and the billing lifecycle events (Go module `github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.27.4).
 
 **Libraries (go.mod):** platform-gincommon v2.8.0, platform-pgcommon v2.1.0, platform-events v2.4.0, platform-audit v0.1.2, gin v1.12.0, OpenTelemetry v1.47.0, stripe-go v87.2.0 (Stripe API `2026-11-18.endive`; Stripe adapter version 1.1.0, not yet certified). Binaries: `cmd/server` (`commercial-billing`), `cmd/jobs` (eleven CronJobs), `cmd/migrate`, `cmd/certify` (not in the image). Helm chart 0.7.0 (Kubernetes ≥ 1.30, Istio ≥ 1.24 native sidecars, Helm ≥ 3.19).
 
-**Owns:** its Postgres 17 database (RLS per tenant; roles `billing_app` and `billing_system`), the `billing.events` SNS topic (through the platform-events outbox), the provider ledger `payment_event_ledger`.
+**Owns:** its Postgres 19 database (RLS per tenant; roles `billing_app` and `billing_system`), the `billing.events` SNS topic (through the platform-events outbox), the provider ledger `payment_event_ledger`.
 
 **Does NOT own:** tenant data and lifecycle (IAM Core / Org & Membership), realms (Realm Provisioner), quotas and eligibility (Entitlements), usage (Usage & Metering), card data (the provider: **PCI SAQ A**, no PAN ever reaches Billing).
 
@@ -22,7 +22,7 @@ This file provides guidance to Claude Code when working with **commercial-billin
 
 **Status:** Phases 0–8 are implemented. Phases 0–5 sit on the stacked branches `feat/billing-phase-0-scaffolding` … `feat/billing-phase-5-api`; phases 6–8 and all later work (platform-library routing, RFC 9457, observability standard, tests, CI/CD, and the two production-readiness review rounds of LLD rev 0.59 and 0.60) are on `feat/billing-phase-6-flows`. `main` holds only the LLD. Nothing is deployed to any environment. Go-live still waits on cross-team items (`docs/lld/billing-open-items.md`), the Stripe adapter 1.1.0 certification and the LLD §20.10 checks.
 
-**LLD:** `docs/lld/commercial-lld-billing-service.md` (rev 0.82 at the time of writing; read the header) is the source of truth. **Implement what it says; don't invent endpoints, fields, events, statuses or config.** Open items and hand-offs to other teams: `docs/lld/billing-open-items.md` (there is no `docs/handoff/` directory any more). Invariant coverage: `docs/invariants-coverage.md`.
+**LLD:** `docs/lld/commercial-lld-billing-service.md` (rev 0.83 at the time of writing; read the header) is the source of truth. **Implement what it says; don't invent endpoints, fields, events, statuses or config.** Open items and hand-offs to other teams: `docs/lld/billing-open-items.md` (there is no `docs/handoff/` directory any more). Invariant coverage: `docs/invariants-coverage.md`.
 
 Detail lives in the topic files next to this one:
 - `key-files.md`: per-file notes;
@@ -49,7 +49,7 @@ make arch-lint        # go-arch-lint (.go-arch-lint.yml, LLD §3.2)
 make guards           # BIL-PCI-1 stripe imports, BIL-OPS-2 outbox access, RFC 9457 problem details, BIL-OPS-11 pgcommon
 
 make test             # go test ./... -race (unit + contract, no Docker)
-make test-integration # ./test/... ./internal/... ./cmd/... -tags=integration (testcontainers Postgres 17; Docker)
+make test-integration # ./test/... ./internal/... ./cmd/... -tags=integration (testcontainers Postgres 19; Docker)
 make test-contract    # ./test/contract/... (produced payloads vs consumers' schemas)
 make cover
 

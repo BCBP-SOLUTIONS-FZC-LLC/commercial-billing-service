@@ -1,7 +1,7 @@
 //go:build integration
 
 // Package bus_test runs Billing's event side end to end (LLD §7, §14.2):
-// Postgres 17 with the production roles and migrations, and floci for SNS,
+// Postgres 19 with the production roles and migrations, and floci for SNS,
 // SQS and the Glue Schema Registry. Each test creates its own topic,
 // queues and registry, so tests never see each other's traffic.
 package bus_test
@@ -32,7 +32,7 @@ import (
 )
 
 const (
-	flociImage   = "floci/floci:2.1.0"
+	flociImage   = "floci/floci:2.6.0"
 	flociRegion  = "ap-south-1"
 	flociAccount = "000000000000"
 )
@@ -47,7 +47,7 @@ func TestMain(m *testing.M) { os.Exit(run(m)) }
 
 func run(m *testing.M) int {
 	ctx := context.Background()
-	pg, err := tcpostgres.Run(ctx, "postgres:17-alpine",
+	pg, err := tcpostgres.Run(ctx, "postgres:19-alpine",
 		tcpostgres.WithDatabase("billing"), tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword("testpassword"),
 		tcpostgres.WithInitScripts("../../scripts/init-db.sql"),
 		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").

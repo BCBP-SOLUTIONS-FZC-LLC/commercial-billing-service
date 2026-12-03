@@ -33,12 +33,12 @@ func (nopLog) Info(string, map[string]any)  {}
 func (nopLog) Warn(string, map[string]any)  {}
 func (nopLog) Error(string, map[string]any) {}
 
-// containers starts a scratch Postgres 17 server and stripe-mock and
+// containers starts a scratch Postgres 19 server and stripe-mock and
 // returns the superuser DSN and the stripe-mock URL.
 func containers(t *testing.T) (string, string) {
 	t.Helper()
 	ctx := context.Background()
-	pg, err := tcpostgres.Run(ctx, "postgres:17-alpine", tcpostgres.WithDatabase("postgres"),
+	pg, err := tcpostgres.Run(ctx, "postgres:19-alpine", tcpostgres.WithDatabase("postgres"),
 		tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword("testpassword"),
 		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(90*time.Second)))
 	if err != nil {

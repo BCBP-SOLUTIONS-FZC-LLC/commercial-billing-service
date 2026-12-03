@@ -82,9 +82,9 @@ Per-file notes on wiring decisions and where invariants are enforced. When a not
 
 - `postgres/`: RLS, constraints, triggers, repositories, ledger claims, outbox, inbox.
 - `flows/`: per-flow integration (§8).
-- `e2e/`: the production router and middleware over HTTP on the real `Service` and Postgres 17.
+- `e2e/`: the production router and middleware over HTTP on the real `Service` and Postgres 19.
 - `scenarios/{commerce,jobs,lifecycle}/`: less-travelled paths of the use cases (scripted provider outcomes, injected storage faults) on Postgres.
-- `testkit/`: the shared harness of `e2e/` and `scenarios/` (Postgres 17 testcontainer with the production roles, seeded price book, recording fakes for the provider, Core, RP and Entitlements; a non-test package behind the `integration` tag).
+- `testkit/`: the shared harness of `e2e/` and `scenarios/` (Postgres 19 testcontainer with the production roles, seeded price book, recording fakes for the provider, Core, RP and Entitlements; a non-test package behind the `integration` tag).
 - `bus/` (floci SNS/SQS/Glue), `stripemock/`, `certify/`.
 - `contract/` (no tag): produced payloads vs Core, RP, Audit and Entitlements consumed schemas, vendored under `testdata/consumers`.
 - `helm/` (tag `helm`): chart contract.

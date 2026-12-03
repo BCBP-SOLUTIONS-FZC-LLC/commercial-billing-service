@@ -11,11 +11,11 @@ It never holds card data (PCI SAQ A), and it is on no per-request hot path.
 
 **Repository:** `github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`
 
-**Module:** Go 1.26.11 · private module · three binaries from one image (`cmd/server`, `cmd/jobs`, `cmd/migrate`), plus the `cmd/certify` tool · Helm chart 0.7.0 · Stripe adapter 1.1.0
+**Module:** Go 1.27.4 · private module · three binaries from one image (`cmd/server`, `cmd/jobs`, `cmd/migrate`), plus the `cmd/certify` tool · Helm chart 0.7.0 · Stripe adapter 1.1.0
 
 **Design:**
 - Refines the Commercial Domain HLD **v0.69**.
-- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.82 (revision history at the top). It is the source of truth for everything here.
+- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.83 (revision history at the top). It is the source of truth for everything here.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) has the diagrams and runtime flows.
 
 **State:**
@@ -304,7 +304,7 @@ pkg/requestctx/           request context: caller identity type, X-Request-ID fo
 api/                      asyncapi.yaml (event contract source) + embed.go
 test/
   postgres/ flows/ bus/ stripemock/ certify/        integration suites (tag integration)
-  e2e/                    the full HTTP stack on Postgres 17
+  e2e/                    the full HTTP stack on Postgres 19
   scenarios/{commerce,jobs,lifecycle}/              less-travelled use-case paths on Postgres
   testkit/                shared harness of e2e and scenarios
   contract/ (+ testdata/consumers)                  produced payloads vs consumers' schemas
@@ -478,7 +478,7 @@ The `TenantQuotaAddOnChanged` contract is tested in CI against Entitlements' con
 
 ### Prerequisites
 
-- Go 1.26.11, Docker, `make`.
+- Go 1.27.4, Docker, `make`.
 - `GOPRIVATE=github.com/BCBP-SOLUTIONS-FZC-LLC/*` and `GONOSUMDB` (the Makefile exports both), plus an SSH key registered with the BCBP org for the private platform modules.
 - For `make helm-check`: `helm` v3.19+, `promtool` and `kubeconform` (installed if missing).
 
@@ -488,7 +488,7 @@ The `TenantQuotaAddOnChanged` contract is tested in CI against Entitlements' con
 git clone https://github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service
 cd commercial-billing-service
 cp .env-example .env   # values match docker-compose.yml; never commit .env
-make docker-up         # Postgres 17 :5634 · PgBouncer :5633 · floci :4667 · stripe-mock :12111, plus the IAM/Entitlements dependency containers
+make docker-up         # Postgres 19 :5634 · PgBouncer :5633 · floci :4667 · stripe-mock :12111, plus the IAM/Entitlements dependency containers
                        # (or `make docker-up-min`: only the four infrastructure services `make run` needs)
 make migrate           # outbox + inbox + audit-outbox schemas, then 000001_initial_schema
 make run               # API on :8180, metrics on :9190 (from .env-example)
@@ -703,7 +703,7 @@ Publishing the same `TenantConverted` again (same envelope `id`) does nothing: `
 |---|---|---|
 | Unit, HTTP, contract, observability | `make test` | — |
 | Postgres (RLS, constraints, triggers, repositories), flows, scenarios (`test/scenarios/{commerce,jobs,lifecycle}`), bus, stripe-mock, certification, end to end | `make test-integration` | Docker |
-| End to end only: the full HTTP stack on Postgres 17 (harness `test/testkit`) | `make test-e2e` | Docker |
+| End to end only: the full HTTP stack on Postgres 19 (harness `test/testkit`) | `make test-e2e` | Docker |
 | Helm chart contract | `make helm-check` | helm, promtool |
 | Stripe Test Clock (staging) | `make testclock` | Staging and Stripe test mode |
 
@@ -880,7 +880,7 @@ Each alert links to a runbook in [`docs/runbooks/`](docs/runbooks/).
 | `jobs` | `/jobs` | One-shot CronJob binary, `--job=<name>` for the eleven §13.2 jobs; pushes its run's metrics to `PUSHGATEWAY_URL` |
 | `migrate` | `/migrate` | One-shot schema migration (platform-events outbox and inbox, platform-audit outbox, then 000001_initial_schema); exit 0 or 1 |
 
-The image is a two-stage `Dockerfile`: a `golang:1.26.11-alpine` builder, then `gcr.io/distroless/static-debian13:nonroot` with no shell, running as a non-root user. `cmd/certify` is built by `make build` but is not shipped in the image.
+The image is a two-stage `Dockerfile`: a `golang:1.27.4-alpine` builder, then `gcr.io/distroless/static-debian13:nonroot` with no shell, running as a non-root user. `cmd/certify` is built by `make build` but is not shipped in the image.
 
 ### Helm chart
 
@@ -962,9 +962,9 @@ Repository templates: `CODEOWNERS` (PCI owner group on the provider adapters, we
 
 | Container | Image | Host port | Purpose |
 |---|---|---|---|
-| `postgres` | `postgres:17-alpine` | `5634 → 5432` | Primary store; `scripts/init-db.sql` creates the roles |
+| `postgres` | `postgres:19-alpine` | `5634 → 5432` | Primary store; `scripts/init-db.sql` creates the roles |
 | `pgbouncer` | `edoburu/pgbouncer` | `5633 → 5432` | Transaction pooling, admits `billing_app` only |
-| `floci` | `floci/floci:2.1.0-compat` | `4667 → 4566` | SNS, SQS and Glue Schema Registry; `scripts/init-floci.sh` provisions the topology |
+| `floci` | `floci/floci:2.6.0-compat` | `4667 → 4566` | SNS, SQS and Glue Schema Registry; `scripts/init-floci.sh` provisions the topology |
 | `stripe-mock` | `stripe/stripe-mock` | `12111` | Stripe API mock for adapter and certification tests |
 
 `make docker-up` also starts the dependency containers (org-membership `8083`, realm-provisioner `8081`, entitlements `8280`, audit-log `8082`, catalog stub, Valkey `6390`; see Step 1 above); `make docker-up-min` starts only the four above. Host ports are offset from the IAM services' stacks so both can run side by side. The service itself runs with `make run`, not in compose.

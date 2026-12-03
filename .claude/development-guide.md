@@ -4,7 +4,7 @@
 
 ```bash
 make setup                 # .env from .env-example (never commit .env) + .githooks (pre-commit: .env refusal, tidy, fmt-check, lint, guards, openapi-check; pre-push: make trivy)
-make docker-up             # Postgres 17 :5634, PgBouncer :5633, floci :4667, stripe-mock :12111 + the dependency containers
+make docker-up             # Postgres 19 :5634, PgBouncer :5633, floci :4667, stripe-mock :12111 + the dependency containers
 make docker-up-min         # only those four infrastructure services (enough for make run)
 make docker-clean          # after tests: free containers, images, build cache
 make migrate
@@ -29,7 +29,7 @@ Contract tests read consumers' schemas from `test/contract/testdata/consumers` (
 
 Run one test: `go test ./internal/adapters/http -run TestB_I1 -count=1`; integration: add `-tags=integration`.
 
-`test/e2e` and `test/scenarios/{commerce,jobs,lifecycle}` share `test/testkit` (Postgres 17 testcontainer with the production roles, seeded price book, recording fakes for the provider, Core, RP and Entitlements). Add a new end-to-end or scenario suite on top of it rather than another harness.
+`test/e2e` and `test/scenarios/{commerce,jobs,lifecycle}` share `test/testkit` (Postgres 19 testcontainer with the production roles, seeded price book, recording fakes for the provider, Core, RP and Entitlements). Add a new end-to-end or scenario suite on top of it rather than another harness.
 
 ## Invariant tests
 

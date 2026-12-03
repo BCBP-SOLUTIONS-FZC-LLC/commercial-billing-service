@@ -3,7 +3,7 @@
 // Package jobs_test drives the §13.2 CronJobs, the scheduled-emission
 // worker (BIL-EVT-6), the webhook processor (§8.15) and the operator price
 // book and certification use cases (B-O11 – B-O17) through their edge and
-// failure paths, on Postgres 17 with the production roles (test/testkit).
+// failure paths, on Postgres 19 with the production roles (test/testkit).
 //
 // Failure paths are reached by wrapping the real repositories and the fake
 // provider with an injector that fails a named call after a given number of

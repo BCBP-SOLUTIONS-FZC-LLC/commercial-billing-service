@@ -252,7 +252,7 @@ Both are to produce a signed, scanned image, never a `latest` tag.
 
 | commercial-billing | Go (`go.mod`) | Shared platform libraries | Provider | `platform-schemagov` |
 |---|---|---|---|---|
-| Unreleased (phase branches) | `1.26.11` | `platform-gincommon/v2` v2.8.0 (v2.7.0 is the minimum: first release with the `commercial` domain), `platform-pgcommon/v2` v2.1.0, `platform-events/v2` v2.4.0, `platform-audit` v0.1.2 | `stripe-go/v87` v87.2.0, Stripe API `2026-11-18.endive`, adapter `1.1.0+stripeapi.2026-11-18.endive`, suite `cert-1.1` | `0.4` (`SCHEMA_GOV_IMAGE`, CI installs v0.4.0) |
+| Unreleased (phase branches) | `1.27.4` | `platform-gincommon/v2` v2.8.0 (v2.7.0 is the minimum: first release with the `commercial` domain), `platform-pgcommon/v2` v2.1.0, `platform-events/v2` v2.4.0, `platform-audit` v0.1.2 | `stripe-go/v87` v87.2.0, Stripe API `2026-11-18.endive`, adapter `1.1.0+stripeapi.2026-11-18.endive`, suite `cert-1.1` | `0.4` (`SCHEMA_GOV_IMAGE`, CI installs v0.4.0) |
 
 **Runtime infrastructure:**
 - PostgreSQL 17, with PgBouncer in transaction mode;
