@@ -15,7 +15,7 @@ It never holds card data (PCI SAQ A), and it is on no per-request hot path.
 
 **Design:**
 - Refines the Commercial Domain HLD **v0.69**.
-- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.80 (revision history at the top). It is the source of truth for everything here.
+- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.81 (revision history at the top). It is the source of truth for everything here.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) has the diagrams and runtime flows.
 
 **State:**
@@ -214,7 +214,9 @@ All operator routes answer `403` outside dev and test until IAM's operator path 
 | `GET /healthz` | Liveness — `200 {"status":"ok"}`; `503` only when the platform-audit runner is not alive (stopped background loops restart in-process). Never checks a dependency |
 | `GET /readyz` | Readiness — the app pool (`database`) and the BYPASSRLS pool (`sys_database`); `503` problem with `failed_check` and `checks` on failure |
 | `GET /openapi.json` | OpenAPI 3.1 document |
-| `GET /asyncapi`, `GET /asyncapi.yaml` | AsyncAPI 3.0 document |
+| `GET /asyncapi` | BCBP-branded HTML page rendered from the AsyncAPI 3.0 document |
+| `GET /asyncapi.yaml` | The raw AsyncAPI 3.0 document |
+| `GET /docs/swagger/index.html` | BCBP-branded Swagger UI over `/openapi.json` |
 | `GET /metrics` | On `METRICS_PORT` only (separate listener) |
 
 ---
@@ -486,7 +488,8 @@ The `TenantQuotaAddOnChanged` contract is tested in CI against Entitlements' con
 git clone https://github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service
 cd commercial-billing-service
 cp .env-example .env   # values match docker-compose.yml; never commit .env
-make docker-up         # Postgres 17 :5634 · PgBouncer :5633 · floci :4667 · stripe-mock :12111
+make docker-up         # Postgres 17 :5634 · PgBouncer :5633 · floci :4667 · stripe-mock :12111, plus the IAM/Entitlements dependency containers
+                       # (or `make docker-up-min`: only the four infrastructure services `make run` needs)
 make migrate           # outbox + inbox + audit-outbox schemas, then 000001_initial_schema
 make run               # API on :8180, metrics on :9190 (from .env-example)
 ```
@@ -527,6 +530,8 @@ make run               # API on :8180, metrics on :9190 (from .env-example)
 | `make certify-adapter-version` | Print the Stripe adapter version certification is bound to |
 | `make ci` | `fmt-check` + `vet` + `lint` + `arch-lint` + `guards` + `test` + `build` |
 | `make docker-up` / `make docker-down` / `make docker-reset` | Start / stop / wipe and restart the local dependencies |
+| `make docker-up-min` | Start only Postgres, PgBouncer, floci and stripe-mock (enough for `make run`; no dependency containers) |
+| `make docker-clean` | After a test run: prune stopped containers, unused images and the build cache (running containers and volumes are kept) |
 | `make migrate` / `make run` | Migrate / run the server against `.env` |
 | `make clean` | Remove `bin/` and coverage files |
 
@@ -574,7 +579,7 @@ curl -i -X POST http://localhost:8180/api/v1/internal/subscriptions/authorize-an
   -d "{\"tenant_id\":\"$TENANT\",\"plan_code\":\"pro\",\"licensed_seats\":5,\"payment_method_ref\":\"pm_card_visa\"}"
 ```
 
-Interactive API docs: `GET /openapi.json` (paste it into any OpenAPI viewer) and `GET /asyncapi`.
+Interactive API docs: `GET /docs/swagger/index.html` (Swagger UI over `GET /openapi.json`) and `GET /asyncapi` (the event contract as a page; `GET /asyncapi.yaml` is the raw document).
 
 ---
 
@@ -615,8 +620,25 @@ Schema violations, undecodable bodies and future-dated events (> `MAX_LIFECYCLE_
 ### Step 1 — Start infrastructure
 
 ```bash
-make docker-up
+make docker-up        # everything, including the dependency containers below
+make docker-up-min    # or only Postgres, PgBouncer, floci and stripe-mock (enough for `make run`)
+make docker-clean     # after a test run: free containers, images and build cache
 ```
+
+Local dependency containers (`docker-compose.yml`; `make docker-up` only):
+
+| Container | Host port | Needed for |
+|---|---|---|
+| `billing-dep-org-membership` | `8083` | I-11 / I-18 (`CORE_BASE_URL=http://localhost:8083`) |
+| `billing-dep-realm-provisioner` | `8081` | RP-3 / RP-4 / RP-11 |
+| `billing-dep-entitlements` | `8280` | the eligibility `GET` |
+| `billing-dep-audit-log` | `8082` | AL-5 (`AUDIT_LOG_BASE_URL=http://localhost:8082`; `AUDIT_SOURCE_SERVICE=commercial-billing` and `AUDIT_CALLER_DOMAIN=commercial` are required, see `.env-example`) |
+| `billing-dep-catalog-stub`, `billing-dep-valkey` | — / `6390` | org-membership's catalog stub and cache |
+
+Notes:
+- The four IAM/Entitlements images are published for `linux/amd64` only, so on Apple Silicon they run under emulation (Docker Desktop shows an AMD64 warning). Turn on Rosetta in Docker Desktop (Settings → General) and start them only when a flow needs them; `make docker-up-min` leaves them off. A multi-arch request is in [`docs/lld/billing-open-items.md`](docs/lld/billing-open-items.md).
+- `scripts/init-db.sql` runs only on a fresh Postgres volume. If a dependency container exits with `password authentication failed`, the volume predates its role: run `make docker-reset`, or apply the "Dependency service databases" section of the script to the running database.
+- `make run` does not free its port or touch Docker; if `APP_PORT` is taken it fails with "address already in use".
 
 `scripts/init-floci.sh` runs as floci's ready-hook and provisions:
 - the topics `billing-events`, `iam-tenant-events` and `usage-events`;
@@ -665,6 +687,8 @@ Publishing the same `TenantConverted` again (same envelope `id`) does nothing: `
 
 | Symptom | Likely cause |
 |---|---|
+| `make run` fails with `the database schema is newer than this image` | The local `billing` database was built from the twelve pre-consolidation migrations (the tracking table records a version above 1; mine was 5). Recreate it: `make docker-reset`, or `DROP SCHEMA public CASCADE` on `billing` and re-grant per `scripts/init-db.sql`, then `make run` re-applies `000001_initial_schema` |
+| `make run` fails with `AUDIT_SOURCE_SERVICE is required` | `.env` predates `.env-example`: copy the `AUDIT_*` and `CORE_BASE_URL` lines |
 | Server fails at startup resolving Glue versions | A produced schema is not registered in `billing-events` (outside dev) — register it first; locally, `make docker-down && make docker-up` re-runs the hook |
 | Outbox rows never get `published_at` | `SNS_BILLING_EVENTS_TOPIC_ARN` unset or wrong (in dev without a topic the runner is not started) |
 | A consumed message lands in `<queue>-dlq` at once | Payload fails the consumed schema, envelope undecodable, or `time` more than 300 s in the future |
@@ -943,7 +967,7 @@ Repository templates: `CODEOWNERS` (PCI owner group on the provider adapters, we
 | `floci` | `floci/floci:2.1.0-compat` | `4667 → 4566` | SNS, SQS and Glue Schema Registry; `scripts/init-floci.sh` provisions the topology |
 | `stripe-mock` | `stripe/stripe-mock` | `12111` | Stripe API mock for adapter and certification tests |
 
-Host ports are offset from the IAM services' stacks so both can run side by side. The service itself runs with `make run`, not in compose.
+`make docker-up` also starts the dependency containers (org-membership `8083`, realm-provisioner `8081`, entitlements `8280`, audit-log `8082`, catalog stub, Valkey `6390`; see Step 1 above); `make docker-up-min` starts only the four above. Host ports are offset from the IAM services' stacks so both can run side by side. The service itself runs with `make run`, not in compose.
 
 ### Building the service image
 

@@ -99,7 +99,7 @@ help:
 	@echo "  make docker-up-min     - only Postgres, PgBouncer, floci, stripe-mock (enough for make run)"
 	@echo "  make docker-clean      - prune stopped containers + unused images (run after tests)"
 	@echo "  make migrate           - apply library schemas + Billing migrations against .env"
-	@echo "  make run               - run the server against .env (frees APP_PORT first)"
+	@echo "  make run               - run the server against .env (does not free APP_PORT; fails if taken)"
 	@echo "  make build             - bin/commercial-billing, bin/jobs, bin/migrate, bin/certify"
 	@echo "  make docker-build      - build the service image (needs GO_PRIVATE_TOKEN or gh auth)"
 	@echo "  make trivy             - build the image and Trivy-scan it (CRITICAL/HIGH/UNKNOWN, fixed only); run by .githooks/pre-push"

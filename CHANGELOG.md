@@ -6,6 +6,14 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Changed (2026-12-03 — LLD rev 0.81: local stack and documentation pages)
+
+- **Fixed:** `GET /asyncapi` returned 500 because the page parser rejected union schema types (`type: [integer, 'null']`); it now renders them as `integer | null`. `/asyncapi` is the HTML page, `/asyncapi.yaml` the raw document; the e2e test checks both.
+- **Added:** `make docker-up-min` (Postgres, PgBouncer, floci, stripe-mock only) and `make docker-clean` (stopped containers, unused images, build cache).
+- **Fixed:** `make run` no longer `kill -9`s whatever listens on `:8080` before `.env` is read (that was Docker Desktop's port proxy, which took the daemon down).
+- **Changed:** org-membership's host port is `8083` (was `8080`, which clashed with other local services); `.env-example` `CORE_BASE_URL` follows. `.env` needs `CORE_BASE_URL=http://localhost:8083` and the `AUDIT_*` lines.
+- **Docs:** README, ARCHITECTURE, `.claude/*` and the LLD (§7.6, revision 0.81) aligned; local dependency table, stale-database and `init-db.sql` troubleshooting added; multi-arch image request LD-1 recorded in `docs/lld/billing-open-items.md`.
+
 ### Changed (2026-12-02 — LLD rev 0.80: dependencies upgraded)
 
 - Shared platform libraries to their latest releases: `platform-gincommon/v2` v2.8.0, `platform-pgcommon/v2` v2.1.0, `platform-events/v2` v2.4.0 (all additive). `platform-audit` v0.1.2, `gin` v1.12.0, OpenTelemetry v1.47.0, `stripe-go/v87` v87.2.0 and Go 1.26.11 were already the latest.

@@ -23,7 +23,7 @@ git clone https://github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service
 cd commercial-billing-service
 make setup             # .env from .env-example (values match docker-compose.yml; never commit .env) + git hooks
 make tidy
-make docker-up         # Postgres 17 + PgBouncer + floci + stripe-mock
+make docker-up         # Postgres 17 + PgBouncer + floci + stripe-mock + the IAM/Entitlements dependency containers (or `make docker-up-min`: only the four)
 make migrate           # library schemas, then 000001_initial_schema
 make lint
 make test              # unit, HTTP, contract, observability (no Docker)

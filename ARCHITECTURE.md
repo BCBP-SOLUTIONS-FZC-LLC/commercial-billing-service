@@ -2,7 +2,7 @@
 
 This document describes the internal structure, dependency rules and runtime data flows of `commercial-billing-service`.
 
-`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.26.11), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.69** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.80). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
+`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.26.11), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.69** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.81). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
 
 **What Billing owns:**
 - subscriptions, renewals and seat licensing;
@@ -293,7 +293,7 @@ sequenceDiagram
 http.MaxBytesReader (engine-wide body cap)
   gincommon.ObservabilityMiddlewares (PanicRecovery · RequestID · Tracing · Correlation · Metrics · Logging · Timeout, innermost)
     /healthz, /readyz                                — probes, no auth
-    /openapi.json, /asyncapi, /asyncapi.yaml          — API documents, no tenant data
+    /openapi.json, /asyncapi (HTML page), /asyncapi.yaml (raw), /docs/swagger/*  — API documents, no tenant data
     /api/v1/webhooks/:provider                       — B-W1, no identity middleware
     /api/v1/internal/subscriptions/authorize-and-charge — requireBFFCaller · rejectSystemCaller · idempotency
     [/api/v1/tenants/:id group]  ProtectedMiddlewares · rejectSystemCaller · bodyLimit · requireJSONContentType · requirePathTenant
@@ -998,7 +998,9 @@ A service consuming `billing.events` must:
 
 | Command | What |
 |---|---|
-| `make docker-up` | Postgres 17 `:5634`, PgBouncer `:5633`, floci (SNS/SQS/Glue) `:4667`, stripe-mock `:12111` |
+| `make docker-up` | Postgres 17 `:5634`, PgBouncer `:5633`, floci (SNS/SQS/Glue) `:4667`, stripe-mock `:12111`, plus the dependency containers (org-membership `:8083`, realm-provisioner `:8081`, entitlements `:8280`, audit-log `:8082`, catalog stub, Valkey `:6390`; amd64-only images) |
+| `make docker-up-min` | Only Postgres, PgBouncer, floci and stripe-mock: enough for `make run` |
+| `make docker-clean` | Prune stopped containers, unused images and the build cache after a test run |
 | `make migrate`, `make run` | Migrate and run against `.env` (copy from `.env-example`) |
 | `make ci` | fmt-check, vet, lint, arch-lint, guards, race tests, build |
 | `make metrics-lint`, `make metrics-inventory` | Observability standard checks; regenerate the metric inventory |
@@ -1048,7 +1050,7 @@ A service consuming `billing.events` must:
 | [`docs/observability/metric-registry.md`](docs/observability/metric-registry.md) | Generated metric inventory |
 | [`docs/observability/registry-proposals.md`](docs/observability/registry-proposals.md) | Tier 2 candidates and the proposed platform entries Billing relies on |
 | [`docs/swagger/openapi.json`](docs/swagger/openapi.json) | OpenAPI 3.1, generated from the route table (also `GET /openapi.json`) |
-| [`api/asyncapi.yaml`](api/asyncapi.yaml) | AsyncAPI 3.0 — produced and consumed events (also `GET /asyncapi`) |
+| [`api/asyncapi.yaml`](api/asyncapi.yaml) | AsyncAPI 3.0 — produced and consumed events (`GET /asyncapi.yaml`; `GET /asyncapi` renders it as a BCBP-branded page) |
 | [`.claude/`](.claude/) | Claude Code notes, hooks, skill and reviewer agents |
 
 The full repository layout is in [`README.md`](README.md#repository-layout).
