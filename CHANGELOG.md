@@ -10,7 +10,7 @@ This service has never been deployed to any environment, and there is no release
 
 - Go 1.26.11 → **1.27.4** (`go.mod`, the Dockerfile builder re-pinned by digest, `make pin-base-images`); every module and tool at its latest release.
 - **Postgres 19** (`postgres:19-alpine`, was 17) in `docker-compose.yml` and every testcontainers suite. The PostgreSQL 18+ images keep the cluster in `/var/lib/postgresql/<major>/docker`, so the compose volume is now mounted at `/var/lib/postgresql`; an existing Postgres 17 volume must be recreated once (`make docker-reset`).
-- floci 2.1.0 → 2.6.0, Valkey 7 → 9, WireMock 3.5.4 → 3.13.2. `pgbouncer`, `stripe-mock` and the `:main` IAM/Entitlements images already track the latest tag.
+- floci 2.1.0 → 2.6.0, Valkey 7 → 9, WireMock 3.5.4 → 3.13.2. pgbouncer pinned to `v1.26.1-p0` (as Entitlements and Usage & Metering); `stripe-mock` and the `:main` IAM/Entitlements images track the latest tag.
 - All 33 test packages pass on Postgres 19. Production's Postgres and Go versions are Platform-SRE's decision (open item VER-1).
 
 ### Fixed (2026-12-03 — LLD rev 0.82: security review)
