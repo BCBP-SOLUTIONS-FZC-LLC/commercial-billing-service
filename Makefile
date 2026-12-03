@@ -96,6 +96,8 @@ help:
 	@echo ""
 	@echo "Run and build"
 	@echo "  make docker-up / docker-down / docker-reset - local Postgres 17, PgBouncer, floci, stripe-mock"
+	@echo "  make docker-up-min     - only Postgres, PgBouncer, floci, stripe-mock (enough for make run)"
+	@echo "  make docker-clean      - prune stopped containers + unused images (run after tests)"
 	@echo "  make migrate           - apply library schemas + Billing migrations against .env"
 	@echo "  make run               - run the server against .env (frees APP_PORT first)"
 	@echo "  make build             - bin/commercial-billing, bin/jobs, bin/migrate, bin/certify"
@@ -359,6 +361,14 @@ docker-up:
 	docker compose up -d
 	@echo "postgres :5634  pgbouncer :5633  floci :4667  stripe-mock :12111"
 
+# docker-up-min: only what `make run` needs (Postgres, PgBouncer, floci,
+# stripe-mock). Skips the IAM/Entitlements dependency containers and Valkey,
+# which keeps Docker Desktop within its memory limit.
+.PHONY: docker-up-min
+docker-up-min:
+	docker compose up -d postgres pgbouncer floci stripe-mock
+	@echo "postgres :5634  pgbouncer :5633  floci :4667  stripe-mock :12111 (dependency services not started)"
+
 .PHONY: docker-down
 docker-down:
 	docker compose down
@@ -370,13 +380,22 @@ docker-reset:
 	docker compose down -v
 	docker compose up -d
 
+# docker-clean: free Docker resources after a test run (testcontainers leaves
+# stopped containers and images behind). Removes only stopped containers and
+# unused images and the build cache; the running compose stack and its volumes are untouched.
+.PHONY: docker-clean
+docker-clean:
+	docker container prune -f
+	docker image prune -af
+	docker builder prune -f
+	@docker system df
+
 .PHONY: migrate
 migrate:
 	bash -c 'set -a && source .env && set +a && $(GO) run ./cmd/migrate'
 
 .PHONY: run
 run:
-	@-lsof -ti :$${APP_PORT:-8080} | xargs kill -9 2>/dev/null; true
 	bash -c 'set -a && source .env && set +a && BUILD_VERSION=$(BUILD_VERSION) $(GO) run -ldflags "-X main.buildVersion=$(BUILD_VERSION)" ./cmd/server'
 
 .PHONY: build
