@@ -4,7 +4,9 @@
 
 ```bash
 make setup                 # .env from .env-example (never commit .env) + .githooks (pre-commit: .env refusal, tidy, fmt-check, lint, guards, openapi-check; pre-push: make trivy)
-make docker-up             # Postgres 17 :5634, PgBouncer :5633, floci :4667, stripe-mock :12111
+make docker-up             # Postgres 19 :5634, PgBouncer :5633, floci :4667, stripe-mock :12111 + the dependency containers
+make docker-up-min         # only those four infrastructure services (enough for make run)
+make docker-clean          # after tests: free containers, images, build cache
 make migrate
 make run                   # API on :8180, metrics on :9190 (from .env-example)
 ```
@@ -27,7 +29,7 @@ Contract tests read consumers' schemas from `test/contract/testdata/consumers` (
 
 Run one test: `go test ./internal/adapters/http -run TestB_I1 -count=1`; integration: add `-tags=integration`.
 
-`test/e2e` and `test/scenarios/{commerce,jobs,lifecycle}` share `test/testkit` (Postgres 17 testcontainer with the production roles, seeded price book, recording fakes for the provider, Core, RP and Entitlements). Add a new end-to-end or scenario suite on top of it rather than another harness.
+`test/e2e` and `test/scenarios/{commerce,jobs,lifecycle}` share `test/testkit` (Postgres 19 testcontainer with the production roles, seeded price book, recording fakes for the provider, Core, RP and Entitlements). Add a new end-to-end or scenario suite on top of it rather than another harness.
 
 ## Invariant tests
 
@@ -68,6 +70,10 @@ New migration pair in `internal/adapters/postgres/migrations` (next number, up +
 - **New metric without the inventory:** run `make metrics-inventory`.
 - **Turning on a feature flag in code or default values** (`FEATURE_DIRECT_SIGNUP`, `FEATURE_TOKEN_ADDONS`, `USAGE_BILLING_CONSUMER_ENABLED`, `OPERATOR_PATH_LIVE`, `AUTO_REVERT_ON_EFW`, `FEATURE_TRIAL_CAP_OVERRIDE`).
 - **A new in-pod loop outside the supervisor:** start it through `startWorkers` (`cmd/server/wiring.go`) so `cmd/server/lifecycle.go` restarts it and `commercial_billing_background_loop_running{loop}` reports it; keep the shutdown sum within `TestShutdownBudgetFits`.
+- **Stale local database:** `make run` failing with "the database schema is newer than this image" means `billing` was built from the pre-consolidation migrations; recreate it (`make docker-reset`), don't edit the tracking table. `scripts/init-db.sql` runs only on a fresh volume, so a dependency container exiting with `password authentication failed` needs the same.
+- **`.env` behind `.env-example`:** `AUDIT_LOG_BASE_URL`, `AUDIT_SOURCE_SERVICE`, `AUDIT_CALLER_DOMAIN` and `CORE_BASE_URL` (org-membership is on `:8083`) must be present; the library refuses to start without `AUDIT_SOURCE_SERVICE`. Never edit `.env` from tooling.
+- **Killing a port in a Make target:** `make run` used to `kill -9` whatever held `:8080`, which was Docker Desktop's port proxy. Don't reintroduce it.
+- **Docker memory:** the IAM/Entitlements images are amd64-only (emulated on Apple Silicon). Use `make docker-up-min` unless a flow needs them, run `make docker-clean` after tests.
 - **Committing a binary:** `go build ./cmd/server` without `-o` leaves `./server` in the root (ignored by the root-anchored `.gitignore` entries); use `make build` (`bin/`).
 
 ## Observability

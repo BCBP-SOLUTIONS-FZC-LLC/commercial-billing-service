@@ -1,7 +1,7 @@
 //go:build integration
 
 // Package testkit is the shared harness for Billing's end-to-end suites
-// (test/e2e): a Postgres 17 testcontainer migrated with the service's own
+// (test/e2e): a Postgres 19 testcontainer migrated with the service's own
 // migrations and used through the production roles (billing_app with RLS,
 // billing_system with BYPASSRLS), a seeded Stripe price book, and recording
 // fakes for the payment provider, Core, the Realm Provisioner and
@@ -48,12 +48,12 @@ type DB struct {
 	System *pgcommon.Pool
 }
 
-// Start runs a Postgres 17 container with scripts/init-db.sql (the roles),
+// Start runs a Postgres 19 container with scripts/init-db.sql (the roles),
 // applies the library schemas and Billing's migrations as billing_migrator,
 // opens the three pools and seeds a Stripe price book and two token packs.
 // root is the path from the calling package to the repository root.
 func Start(ctx context.Context, root string) (*DB, func(), error) {
-	pg, err := tcpostgres.Run(ctx, "postgres:17-alpine",
+	pg, err := tcpostgres.Run(ctx, "postgres:19-alpine",
 		tcpostgres.WithDatabase("billing"), tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword("testpassword"),
 		tcpostgres.WithInitScripts(root+"/scripts/init-db.sql"),
 		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(90*time.Second)))

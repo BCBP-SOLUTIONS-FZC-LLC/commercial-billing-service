@@ -156,6 +156,7 @@ func (s *Service) purchaseSeats(ctx context.Context, c Caller, tenantID string, 
 	}
 	var action port.ErrActionRequired
 	var declined port.ErrDeclined
+	var secret string // 3-D Secure client_secret: returned to this caller only, never stored (BIL-API-4)
 	switch {
 	case errors.As(err, &declined) || err == nil && res.Outcome.Status == port.PaymentDeclined:
 		code := declined.Code
@@ -164,12 +165,11 @@ func (s *Service) purchaseSeats(ctx context.Context, c Caller, tenantID string, 
 		}
 		return s.seatsDeclined(ctx, c, sub, p, res.Invoice.ProviderInvoiceID, code)
 	case errors.As(err, &action) || err == nil && res.Outcome.Status == port.PaymentRequiresAction:
-		secret := action.ClientSecret
+		secret = action.ClientSecret
 		if secret == "" {
 			secret = res.Outcome.ClientSecret
 		}
-		raw, _ := json.Marshal(ClientAction{Type: "3ds", ClientSecret: secret})
-		p.Status, p.ClientAction = domain.PurchaseRequiresAction, raw
+		p.Status, p.ClientAction = domain.PurchaseRequiresAction, storedClientAction("3ds")
 	case err != nil:
 		return PurchaseView{}, providerErr(err) // stays pending; the callback or purchase-expiry settles it
 	}
@@ -213,7 +213,7 @@ func (s *Service) purchaseSeats(ctx context.Context, c Caller, tenantID string, 
 	if err != nil {
 		return PurchaseView{}, err
 	}
-	return seatView(p), nil
+	return seatView(p).withSecret(secret), nil
 }
 
 // seatsDeclined is §8.5.1 "declined → failed": the open proration invoice
@@ -302,12 +302,7 @@ func seatView(p domain.SeatPurchase) PurchaseView {
 	if p.Status == domain.PurchaseConfirmed {
 		v.SeatUpdate = "in_progress" // the UI reads Core's seat usage until it rises (§5.4.1 B-P8)
 	}
-	if len(p.ClientAction) > 0 {
-		var ca ClientAction
-		if json.Unmarshal(p.ClientAction, &ca) == nil {
-			v.ClientAction = &ca
-		}
-	}
+	v.ClientAction = readClientAction(p.ClientAction)
 	return v
 }
 

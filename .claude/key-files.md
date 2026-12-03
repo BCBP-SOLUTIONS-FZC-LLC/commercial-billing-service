@@ -54,6 +54,7 @@ Per-file notes on wiring decisions and where invariants are enforced. When a not
 - **`http/idempotency.go`**: §9.2: claim `idempotency_records`, replay the stored response (the same JSON, not the same bytes: `response_body` is `jsonb`) with `Idempotent-Replayed: true`, `409 REQUEST_IN_PROGRESS` + `Retry-After`; B-I1 body mismatch → `409 SUBSCRIPTION_ALREADY_EXISTS`, elsewhere `422 IDEMPOTENCY_KEY_REUSED`.
 - **`http/bind.go`**: local JSON decode (unknown fields rejected on tenant/operator routes, tolerated on B-I1, §10.4); errors via `gincommon.BindingError`.
 - **`http/openapi.go`**: OpenAPI 3.1 generated from the route table and DTOs, served at `/openapi.json`; `docs/swagger/openapi.json` is kept equal by `TestOpenAPIGolden`.
+- **`http/asyncapi.go`**: `GET /asyncapi` renders `api/asyncapi.yaml` as a BCBP-branded HTML page (`AsyncAPIPageHandler`); `GET /asyncapi.yaml` serves the raw document. `schemaType` accepts a JSON Schema `type` as a string or a union list (`[integer, 'null']`, shown as `integer | null`). `/docs/swagger/*` serves the branded Swagger UI (`openapi.go`).
 - **`webhook/handler.go`**: B-W1 `POST /api/v1/webhooks/:provider`: body limit, verify signature, ledger insert before anything else (`BIL-PAY-1`), duplicate → `200`.
 - **`consumer/consumer.go`**: `tenant-billing-q`, `usage-billing-q`; Glue decode, embedded-schema check, DLQ on decode, schema or future-time failures.
 - **`eventbus/`**: Glue encode codec (`glue_codec.go`, `glue_client.go`; platform-events ships only the decoder), `ValidatingCodec`, embedded `schemas/*.json` (generated from `api/asyncapi.yaml`, don't edit).
@@ -81,9 +82,9 @@ Per-file notes on wiring decisions and where invariants are enforced. When a not
 
 - `postgres/`: RLS, constraints, triggers, repositories, ledger claims, outbox, inbox.
 - `flows/`: per-flow integration (§8).
-- `e2e/`: the production router and middleware over HTTP on the real `Service` and Postgres 17.
+- `e2e/`: the production router and middleware over HTTP on the real `Service` and Postgres 19.
 - `scenarios/{commerce,jobs,lifecycle}/`: less-travelled paths of the use cases (scripted provider outcomes, injected storage faults) on Postgres.
-- `testkit/`: the shared harness of `e2e/` and `scenarios/` (Postgres 17 testcontainer with the production roles, seeded price book, recording fakes for the provider, Core, RP and Entitlements; a non-test package behind the `integration` tag).
+- `testkit/`: the shared harness of `e2e/` and `scenarios/` (Postgres 19 testcontainer with the production roles, seeded price book, recording fakes for the provider, Core, RP and Entitlements; a non-test package behind the `integration` tag).
 - `bus/` (floci SNS/SQS/Glue), `stripemock/`, `certify/`.
 - `contract/` (no tag): produced payloads vs Core, RP, Audit and Entitlements consumed schemas, vendored under `testdata/consumers`.
 - `helm/` (tag `helm`): chart contract.

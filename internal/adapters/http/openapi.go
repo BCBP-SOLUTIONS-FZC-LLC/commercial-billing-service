@@ -319,14 +319,70 @@ func (g *schemaGen) withProblem() obj {
 	return g.defs
 }
 
+// swaggerUI is the BCBP-branded Swagger UI page — mirrors iam-org-membership.
+// CSS and JS are served by dedicated handlers so each can set its own
+// Content-Type and Cache-Control without embedding CDN assets.
+const swaggerUI = `<!DOCTYPE html>
+<html>
+<head>
+  <title>commercial-billing API</title>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui.css" integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" crossorigin="anonymous" referrerpolicy="no-referrer"/>
+  <link rel="stylesheet" href="/docs/swagger/index.css"/>
+</head>
+<body>
+<div id="swagger-ui"></div>
+<script src="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui-bundle.js" integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui-standalone-preset.js" integrity="sha384-My2aDM4r2Mbm3ybHcubKm9O9U8FEjvF/O5nGvE9YK5dzqOTbWEKa79RPJ1krdMaF" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="/docs/swagger/swagger-initializer.js"></script>
+</body>
+</html>`
+
+// swaggerUIPin is the one swagger-ui-dist release the page may load. The page
+// pins the exact version with Subresource Integrity hashes, and the CSP admits
+// only that path on unpkg, so a compromised or floating release cannot run in
+// the service origin. Bump the version, the three hashes in swaggerUI and this
+// path together.
+const swaggerUIPin = "https://unpkg.com/swagger-ui-dist@5.36.0/"
+
+// docsHeaders sets the security headers shared by the documentation pages.
+func docsHeaders(c *gin.Context, csp string) {
+	c.Header("X-Frame-Options", "DENY")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.Header("Content-Security-Policy", csp)
+	c.Next()
+}
+
+// swaggerSecHeaders: Swagger UI page and its assets. 'unsafe-eval' stays
+// because swagger-ui-bundle needs it; the script source is the pinned path.
+func swaggerSecHeaders(c *gin.Context) {
+	docsHeaders(c, "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' "+swaggerUIPin+"; "+
+		"style-src 'self' 'unsafe-inline' "+swaggerUIPin+"; img-src 'self' data:; font-src 'self' data:; "+
+		"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+}
+
+// asyncAPISecHeaders: the /asyncapi page loads nothing from another origin
+// (system fonts; its script and styles are inline).
+func asyncAPISecHeaders(c *gin.Context) {
+	docsHeaders(c, "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; "+
+		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+}
+
 // DocsRoutes serves the API documents: GET /openapi.json (this document),
-// GET /asyncapi and GET /asyncapi.yaml (§7.6). They carry no tenant data.
+// GET /asyncapi and GET /asyncapi.yaml (§7.6), and GET /docs/swagger/index.html
+// (BCBP-branded Swagger UI — mirrors iam-org-membership). They carry no tenant data.
 func DocsRoutes(asyncAPI []byte) func(gin.IRouter) {
 	openAPI := OpenAPI()
 	return func(r gin.IRouter) {
 		r.GET("/openapi.json", func(c *gin.Context) { c.Data(http.StatusOK, "application/json", openAPI) })
-		yaml := func(c *gin.Context) { c.Data(http.StatusOK, "application/yaml", asyncAPI) }
-		r.GET("/asyncapi", yaml)
-		r.GET("/asyncapi.yaml", yaml)
+		r.GET("/asyncapi", asyncAPISecHeaders, AsyncAPIPageHandler(asyncAPI))
+		r.GET("/asyncapi.yaml", AsyncAPIYAMLHandler(asyncAPI))
+		r.GET("/docs/swagger/index.html", swaggerSecHeaders, func(c *gin.Context) {
+			c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(swaggerUI))
+		})
+		r.GET("/docs/swagger/index.css", swaggerSecHeaders, SwaggerThemeHandler)
+		r.GET("/docs/swagger/swagger-initializer.js", swaggerSecHeaders, SwaggerInitializerHandler)
 	}
 }

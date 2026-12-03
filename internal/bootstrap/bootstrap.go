@@ -44,6 +44,7 @@ func Providers(cfg config.Config, sysPool *pgcommon.Pool, log port.Logger) (*pro
 				APIKey: cfg.StripeAPIKey, WebhookSecrets: cfg.StripeWebhookSecrets, Tolerance: cfg.WebhookTolerance,
 				Livemode: cfg.AppEnv == "prod", Timeout: cfg.StripeTimeout, MaxRetries: int64(cfg.StripeMaxRetries), MaxRPS: cfg.StripeMaxRPS,
 				HTTPClient: httpx.New("stripe", cfg.StripeTimeout), // spans and platform_dependency_request_seconds (§11.2, §11.3)
+				BaseURL:    cfg.StripeBaseURL,                      // empty in prod; set to stripe-mock URL in dev
 			})
 			if err != nil {
 				return nil, fmt.Errorf("stripe adapter: %w", err)

@@ -120,6 +120,7 @@ linters:
         database:
           files:
             - "$all"
+            - "!**/internal/adapters/postgres/**_test.go"
           deny:
             - pkg: "github.com/jackc/pgx"
               desc: "use platform-pgcommon (NewPool, RunInTx, pgcommon.Tx/Row/Rows/ErrNoRows)"

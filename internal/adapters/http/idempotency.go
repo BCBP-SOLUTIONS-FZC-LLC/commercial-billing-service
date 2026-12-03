@@ -177,12 +177,48 @@ func (m *Idempotency) finish(c *gin.Context, r idemRoute, tenant, key string, cw
 		if !json.Valid(body) {
 			body = nil
 		}
+		body = redactClientSecret(body) // BIL-API-4: a stored and replayed body never carries it
 		err = m.Tx.RunInTenantTx(ctx, tenant, func(ctx context.Context) error {
 			return m.Repo.Complete(ctx, tenant, r.scope, key, status, body)
 		})
 	}
 	if err != nil {
 		_ = c.Error(err) // logged by gincommon; the response is already sent
+	}
+}
+
+// redactClientSecret removes every client_secret key from a JSON body before
+// it is stored in the idempotency record (BIL-API-4): the secret goes to the
+// caller that started the payment, in the original response only. A replay
+// answers the action type, and the customer resumes through B-P23's hosted
+// payment page. A body without the key is returned unchanged.
+func redactClientSecret(body []byte) []byte {
+	if len(body) == 0 || !bytes.Contains(body, []byte(`"client_secret"`)) {
+		return body
+	}
+	var v any
+	if err := json.Unmarshal(body, &v); err != nil {
+		return body
+	}
+	dropKey(v, "client_secret")
+	out, err := json.Marshal(v)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
+func dropKey(v any, key string) {
+	switch t := v.(type) {
+	case map[string]any:
+		delete(t, key)
+		for _, c := range t {
+			dropKey(c, key)
+		}
+	case []any:
+		for _, c := range t {
+			dropKey(c, key)
+		}
 	}
 }
 

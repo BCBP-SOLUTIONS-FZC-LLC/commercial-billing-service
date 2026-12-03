@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 )
 
 func TestDomainErrorWithCause(t *testing.T) {
@@ -109,6 +111,261 @@ func wantInvalid(t *testing.T, name string, err error, fragment string) {
 	t.Helper()
 	if !errors.Is(err, ErrInvalidPayload) || !strings.Contains(err.Error(), fragment) {
 		t.Errorf("%s: err %v, want invalid payload containing %q", name, err, fragment)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// New coverage tests (appended)
+// ---------------------------------------------------------------------------
+
+// TestDomainErrorNoCause covers the else branch of Error() (no cause).
+func TestDomainErrorNoCause(t *testing.T) {
+	e := &DomainError{Code: ErrValidation, Message: "bad input"}
+	want := "VALIDATION_ERROR: bad input"
+	if got := e.Error(); got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
+// TestDomainErrorProblemNonInternal covers the problem.NewError branch of
+// Problem() (a known, non-internal error code).
+func TestDomainErrorProblemNonInternal(t *testing.T) {
+	e := &DomainError{Code: ErrValidation, Message: "bad"}
+	p := e.Problem()
+	if p == nil {
+		t.Fatal("Problem() returned nil")
+	}
+	if p.Status() != 400 {
+		t.Errorf("Problem().Status() = %d, want 400", p.Status())
+	}
+}
+
+// TestDomainErrorAs covers both branches of DomainError.As:
+// the true path (target is **problem.Error) and the false path (wrong type).
+func TestDomainErrorAs(t *testing.T) {
+	de := &DomainError{Code: ErrValidation, Message: "as test"}
+
+	// true branch: errors.As uses As to populate a *problem.Error.
+	var pe *problem.Error
+	if !errors.As(de, &pe) {
+		t.Error("errors.As(DomainError, **problem.Error) should return true")
+	}
+	if pe == nil || pe.Status() != 400 {
+		t.Errorf("populated problem.Error has status %d, want 400", pe.Status())
+	}
+
+	// false branch: wrong target type → As returns false.
+	if de.As(nil) {
+		t.Error("As(nil) should return false")
+	}
+}
+
+// TestSeatsReasonForAfterConversion covers the BuilderSeatsAfterConversion branch.
+func TestSeatsReasonForAfterConversion(t *testing.T) {
+	r, ok := SeatsReasonFor(BuilderSeatsAfterConversion)
+	if !ok || r != SeatsConversion {
+		t.Errorf("BuilderSeatsAfterConversion → %q %v, want %q true", r, ok, SeatsConversion)
+	}
+}
+
+// TestMoneyIsZero covers Money.IsZero.
+func TestMoneyIsZero(t *testing.T) {
+	if !(Money{AmountMinor: 0, Currency: "USD"}).IsZero() {
+		t.Error("zero amount should be IsZero()")
+	}
+	if (Money{AmountMinor: 1, Currency: "USD"}).IsZero() {
+		t.Error("non-zero amount should not be IsZero()")
+	}
+}
+
+// TestPurchaseStatusOpen covers PurchaseStatus.Open.
+func TestPurchaseStatusOpen(t *testing.T) {
+	for _, s := range []PurchaseStatus{PurchasePendingPayment, PurchaseRequiresAction} {
+		if !s.Open() {
+			t.Errorf("PurchaseStatus %q should be Open", s)
+		}
+	}
+	for _, s := range []PurchaseStatus{PurchaseConfirmed, PurchaseFailed, PurchaseExpired, PurchaseCancelled} {
+		if s.Open() {
+			t.Errorf("PurchaseStatus %q should not be Open", s)
+		}
+	}
+}
+
+// TestScheduleStatusOpen covers ScheduleStatus.Open.
+func TestScheduleStatusOpen(t *testing.T) {
+	for _, s := range []ScheduleStatus{ScheduleScheduled, ScheduleApplying} {
+		if !s.Open() {
+			t.Errorf("ScheduleStatus %q should be Open", s)
+		}
+	}
+	for _, s := range []ScheduleStatus{ScheduleApplied, ScheduleSkipped, ScheduleCancelled} {
+		if s.Open() {
+			t.Errorf("ScheduleStatus %q should not be Open", s)
+		}
+	}
+}
+
+// TestCertificationStatusEnables covers CertificationStatus.Enables.
+func TestCertificationStatusEnables(t *testing.T) {
+	for _, s := range []CertificationStatus{CertPassed, CertExempt} {
+		if !s.Enables() {
+			t.Errorf("CertificationStatus %q should Enables()", s)
+		}
+	}
+	for _, s := range []CertificationStatus{CertPendingReview, CertFailed, CertRejected, CertRevoked} {
+		if s.Enables() {
+			t.Errorf("CertificationStatus %q should not Enables()", s)
+		}
+	}
+}
+
+// TestCheckoutSessionSameRequest covers SameRequest.
+func TestCheckoutSessionSameRequest(t *testing.T) {
+	plan := PlanPro
+	interval := IntervalYear
+	seats := 10
+	session := CheckoutSession{
+		RequestedPlan:     &plan,
+		RequestedInterval: &interval,
+		RequestedSeats:    &seats,
+	}
+
+	if !session.SameRequest(PlanPro, IntervalYear, 10) {
+		t.Error("SameRequest should be true for matching plan/interval/seats")
+	}
+	if session.SameRequest(PlanStarter, IntervalYear, 10) {
+		t.Error("SameRequest should be false for different plan")
+	}
+	if session.SameRequest(PlanPro, IntervalMonth, 10) {
+		t.Error("SameRequest should be false for different interval")
+	}
+	if session.SameRequest(PlanPro, IntervalYear, 5) {
+		t.Error("SameRequest should be false for different seats")
+	}
+
+	// nil pointers → false
+	empty := CheckoutSession{}
+	if empty.SameRequest(PlanPro, IntervalYear, 10) {
+		t.Error("SameRequest on nil pointers should be false")
+	}
+}
+
+// TestLifecycleDecision covers LifecycleDecision.
+func TestLifecycleDecision(t *testing.T) {
+	now := time.Now()
+	past := now.Add(-time.Second)
+	future := now.Add(time.Second)
+
+	// Offboarded → always skip
+	if got := LifecycleDecision(BillingAccount{IAMLifecycle: LifecycleOffboarded}, now); got != SkipOffboarded {
+		t.Errorf("offboarded: got %q, want %q", got, SkipOffboarded)
+	}
+
+	// Stale: event time not after last event
+	if got := LifecycleDecision(BillingAccount{IAMLastEventAt: &now}, now); got != SkipStale {
+		t.Errorf("equal time: got %q, want %q", got, SkipStale)
+	}
+	if got := LifecycleDecision(BillingAccount{IAMLastEventAt: &future}, now); got != SkipStale {
+		t.Errorf("past event: got %q, want %q", got, SkipStale)
+	}
+
+	// Fresh event (after last event) → no skip
+	if got := LifecycleDecision(BillingAccount{IAMLastEventAt: &past}, now); got != SkipNone {
+		t.Errorf("fresh event: got %q, want %q", got, SkipNone)
+	}
+
+	// No previous event → no skip
+	if got := LifecycleDecision(BillingAccount{}, now); got != SkipNone {
+		t.Errorf("no prior event: got %q, want %q", got, SkipNone)
+	}
+}
+
+// TestFutureTimeClamped covers FutureTimeClamped.
+func TestFutureTimeClamped(t *testing.T) {
+	now := time.Now()
+	skew := 5 * time.Minute
+
+	// Event is well in the future beyond skew → clamped
+	if !FutureTimeClamped(now.Add(10*time.Minute), now, skew) {
+		t.Error("event 10m ahead should be clamped with 5m skew")
+	}
+
+	// Event is exactly at skew boundary → not clamped (not strictly after)
+	if FutureTimeClamped(now.Add(skew), now, skew) {
+		t.Error("event exactly at skew boundary should not be clamped")
+	}
+
+	// Event is in the past → not clamped
+	if FutureTimeClamped(now.Add(-time.Minute), now, skew) {
+		t.Error("past event should not be clamped")
+	}
+}
+
+// TestSeatsProjectable covers SeatsProjectable.
+func TestSeatsProjectable(t *testing.T) {
+	for _, s := range []SubscriptionStatus{StatusActive, StatusPastDue} {
+		if !SeatsProjectable(s) {
+			t.Errorf("SeatsProjectable(%q) should be true", s)
+		}
+	}
+	for _, s := range []SubscriptionStatus{StatusIncomplete, StatusCancelled, StatusEnded} {
+		if SeatsProjectable(s) {
+			t.Errorf("SeatsProjectable(%q) should be false", s)
+		}
+	}
+}
+
+// TestEventTypeAndTenantMethods covers all 6 EventType() and Tenant()
+// implementations on the payload types.
+func TestEventTypeAndTenantMethods(t *testing.T) {
+	tenantID := "tenant-abc"
+	now := time.Now()
+
+	payloads := []EventPayload{
+		TenantPlanChanged{TenantID: tenantID, EffectiveAt: now},
+		TenantSeatsChanged{TenantID: tenantID},
+		TenantPaymentPastDue{TenantID: tenantID},
+		TenantSubscriptionCancelled{TenantID: tenantID},
+		TenantReactivated{TenantID: tenantID},
+		TenantQuotaAddOnChanged{TenantID: tenantID},
+	}
+	expectedTypes := []EventType{
+		EventTenantPlanChanged,
+		EventTenantSeatsChanged,
+		EventTenantPaymentPastDue,
+		EventTenantSubscriptionCancelled,
+		EventTenantReactivated,
+		EventTenantQuotaAddOnChanged,
+	}
+
+	for i, p := range payloads {
+		if got := p.EventType(); got != expectedTypes[i] {
+			t.Errorf("[%d] EventType() = %q, want %q", i, got, expectedTypes[i])
+		}
+		if got := p.Tenant(); got != tenantID {
+			t.Errorf("[%d] Tenant() = %q, want %q", i, got, tenantID)
+		}
+	}
+}
+
+// TestObjectKindForMissingCases covers any ObjectKindFor branches not hit by
+// TestPaymentEventKinds: KindCheckoutCompleted, KindPaymentMethodSet,
+// KindInvoiceUpdated, KindInvoicePaymentFailed, KindPaymentActionRequired,
+// KindDisputeUpdated.
+func TestObjectKindForMissingCases(t *testing.T) {
+	cases := map[NormalisedKind]ProviderObjectKind{
+		KindCheckoutCompleted:     ObjectCheckoutSession,
+		KindPaymentMethodSet:      ObjectCheckoutSession,
+		KindInvoiceUpdated:        ObjectInvoice,
+		KindInvoicePaymentFailed:  ObjectInvoice,
+		KindPaymentActionRequired: ObjectInvoice,
+		KindDisputeUpdated:        ObjectDispute,
+	}
+	for kind, want := range cases {
+		if got := ObjectKindFor(kind); got != want {
+			t.Errorf("ObjectKindFor(%q) = %q, want %q", kind, got, want)
+		}
 	}
 }
 

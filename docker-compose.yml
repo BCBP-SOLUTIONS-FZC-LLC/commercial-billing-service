@@ -3,16 +3,22 @@
 #   make docker-up   then   make run
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       # Superuser is separate; scripts/init-db.sql creates the RLS-bound roles.
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: devpassword
       POSTGRES_DB: billing
+      # Allow connections from Docker Desktop host gateway (192.168.65.x on
+      # new Docker Desktop for Mac). NEVER use trust in production.
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_INITDB_ARGS: "--auth-host=trust --auth-local=trust"
     ports:
       - "5634:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # PostgreSQL 18+ images keep the cluster in /var/lib/postgresql/<major>/docker and
+      # declare the volume at /var/lib/postgresql: mounting .../data no longer persists.
+      - postgres_data:/var/lib/postgresql
       - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d billing"]
@@ -21,7 +27,7 @@ services:
       retries: 5
 
   pgbouncer:
-    image: edoburu/pgbouncer:latest
+    image: edoburu/pgbouncer:v1.26.1-p0
     ports:
       - "5633:5432"
     environment:
@@ -49,7 +55,7 @@ services:
     # SNS + SQS + Glue Schema Registry emulator (same image as the IAM
     # services). scripts/init-floci.sh provisions the LLD §7 topology and the
     # billing-events Glue registry from the embedded schemas.
-    image: floci/floci:2.1.0-compat
+    image: floci/floci:2.6.0-compat
     ports:
       - "4667:4566"
     environment:
@@ -63,11 +69,236 @@ services:
       - ./scripts/init-floci.sh:/etc/floci/init/ready.d/init-floci.sh:ro
       - ./internal/adapters/eventbus/schemas:/etc/floci/init/schemas:ro
 
+  floci-ui:
+    # Web console for floci — browse SNS/SQS/Glue resources at
+    # http://localhost:4668 instead of the aws CLI. Useful for visually
+    # confirming an event landed in the right queue during manual testing.
+    image: floci/floci-ui:0.9.0
+    ports:
+      - "4668:4668"
+    environment:
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      # FLOCI_ENDPOINT must point to the floci container on the compose network
+      # (not localhost) so the UI's connectivity probe resolves correctly.
+      FLOCI_ENDPOINT: http://floci:4566
+      AWS_ENDPOINT_URL: http://floci:4566
+      PORT: "4668"
+    depends_on:
+      floci:
+        condition: service_healthy
+
   stripe-mock:
     # Stripe API mock for the adapter tests (LLD §14.2).
     image: stripe/stripe-mock:latest
     ports:
       - "12111:12111"
+
+  # ── Dependency services (real images) ────────────────────────────────────
+  # These replace the WireMock stubs in /Mock for real service behaviour.
+
+  org-membership:
+    # IAM Org & Membership — Billing calls I-11 (seat-usage) and I-18 (plan-change-check)
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-org-membership:main
+    platform: linux/amd64
+    container_name: billing-dep-org-membership
+    ports:
+      - "8083:8080"
+    environment:
+      APP_ENV: dev
+      APP_NAME: iam-org-membership
+      OBSERVABILITY_DOMAIN: iam
+      APP_PORT: "8080"
+      METRICS_PORT: "9191"
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_USER: org_membership_app
+      PG_PASSWORD: devpassword
+      PG_DBNAME: org_membership
+      PG_SSLMODE: disable
+      PG_MAX_CONNS: "10"
+      PG_MIN_CONNS: "0"
+      PG_BOUNCER_MODE: "false"
+      DATABASE_URL: postgres://org_membership_app:devpassword@postgres:5432/org_membership?sslmode=disable
+      MIGRATION_DATABASE_URL: postgres://org_membership_app:devpassword@postgres:5432/org_membership?sslmode=disable
+      SYSTEM_DATABASE_URL: postgres://org_membership_app:devpassword@postgres:5432/org_membership?sslmode=disable
+      VALKEY_URL: valkey:6379
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://floci:4566
+      SNS_TOPIC_MEMBERSHIP_ARN: arn:aws:sns:ap-south-1:000000000000:iam-membership-events
+      SNS_TOPIC_TENANT_ARN: arn:aws:sns:ap-south-1:000000000000:iam-tenant-events
+      SQS_TENANT_ORGM_QUEUE_URL: http://floci:4566/000000000000/tenant-orgm-q
+      SQS_BILLING_ORGM_QUEUE_URL: http://floci:4566/000000000000/billing-orgm-q
+      CATALOG_ADMIN_BASE_URL: http://catalog-stub:8080
+      RUN_MIGRATIONS: "true"
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  realm-provisioner:
+    # IAM Realm Provisioner — Billing calls RP-3 (convert), RP-4 (revert), RP-11 (realm)
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-realm-provisioner:main
+    platform: linux/amd64
+    container_name: billing-dep-realm-provisioner
+    ports:
+      - "8081:8080"
+    environment:
+      APP_ENV: dev
+      APP_NAME: iam-realm-provisioner
+      OBSERVABILITY_DOMAIN: iam
+      APP_PORT: "8080"
+      METRICS_PORT: "9192"
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_USER: realm_provisioner_app
+      PG_PASSWORD: devpassword
+      PG_DBNAME: provisioner
+      PG_SSLMODE: disable
+      PG_MAX_CONNS: "10"
+      PG_BOUNCER_MODE: "false"
+      DATABASE_URL: postgres://realm_provisioner_app:devpassword@postgres:5432/provisioner?sslmode=disable
+      MIGRATION_DATABASE_URL: postgres://realm_provisioner_app:devpassword@postgres:5432/provisioner?sslmode=disable
+      SYSTEM_DATABASE_URL: postgres://realm_provisioner_app:devpassword@postgres:5432/provisioner?sslmode=disable
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://floci:4566
+      SNS_TOPIC_TENANT_ARN: arn:aws:sns:ap-south-1:000000000000:iam-tenant-events
+      RUN_MIGRATIONS: "true"
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  entitlements:
+    # Commercial Entitlements — Billing calls GET /entitlements for token quota
+    image: ghcr.io/bcbp-solutions-fzc-llc/commercial-entitlements:main
+    platform: linux/amd64
+    container_name: billing-dep-entitlements
+    ports:
+      - "8280:8080"
+    environment:
+      APP_ENV: dev
+      APP_NAME: commercial-entitlements
+      OBSERVABILITY_DOMAIN: commercial
+      APP_PORT: "8080"
+      METRICS_PORT: "9193"
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_USER: entitlements_app
+      PG_PASSWORD: devpassword
+      PG_DBNAME: commercial_entitlements
+      PG_SSLMODE: disable
+      PG_MAX_CONNS: "10"
+      PG_BOUNCER_MODE: "false"
+      DATABASE_URL: postgres://entitlements_app:devpassword@postgres:5432/commercial_entitlements?sslmode=disable
+      MIGRATION_DATABASE_URL: postgres://entitlements_app:devpassword@postgres:5432/commercial_entitlements?sslmode=disable
+      SYSTEM_DATABASE_URL: postgres://entitlements_app:devpassword@postgres:5432/commercial_entitlements?sslmode=disable
+      VALKEY_URL: valkey:6379
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://floci:4566
+      IAM_CATALOG_BASE_URL: http://catalog-stub:8080
+      IAM_ORG_BASE_URL: http://org-membership:8080
+      RUN_MIGRATIONS: "true"
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  audit-log:
+    # IAM Audit Log — platform-audit drains billing outbox → POST /audit-log/entries
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-audit-log:main
+    platform: linux/amd64
+    container_name: billing-dep-audit-log
+    ports:
+      - "8082:8088"
+    environment:
+      APP_ENV: dev
+      SERVICE_NAME: iam-audit-log
+      OBSERVABILITY_DOMAIN: iam
+      APP_PORT: "8088"
+      METRICS_PORT: "9194"
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_USER: audit_app
+      PG_PASSWORD: devpassword
+      PG_DBNAME: audit_log
+      PG_SSLMODE: disable
+      PG_MAX_CONNS: "10"
+      PG_BOUNCER_MODE: "false"
+      DATABASE_URL: postgres://audit_app:devpassword@postgres:5432/audit_log?sslmode=disable
+      MIGRATION_DATABASE_URL: postgres://audit_app:devpassword@postgres:5432/audit_log?sslmode=disable
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://floci:4566
+      RUN_MIGRATIONS: "true"
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8088/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  # ── Shared dependencies for real services ────────────────────────────────
+  valkey:
+    # Redis-compatible cache for org-membership and entitlements
+    image: valkey/valkey:9-alpine
+    container_name: billing-dep-valkey
+    ports:
+      - "6390:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  catalog-stub:
+    # Minimal stub for org-membership's catalog dependency
+    image: wiremock/wiremock:3.13.2
+    container_name: billing-dep-catalog-stub
+    command: --port 8080 --verbose
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/__admin/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
 volumes:
   postgres_data:

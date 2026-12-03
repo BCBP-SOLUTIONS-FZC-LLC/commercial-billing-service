@@ -243,7 +243,7 @@ func (s *Service) upgrade(ctx context.Context, c Caller, sub domain.Subscription
 			secret = res.Outcome.ClientSecret
 		}
 		ca := &ClientAction{Type: "3ds", ClientSecret: secret}
-		raw, _ := json.Marshal(ca)
+		raw := storedClientAction("3ds") // the secret stays in this response only (BIL-API-4)
 		var settled *domain.PlanChangeRequest
 		if err := s.locked(ctx, sub.TenantID, func(ctx context.Context) error {
 			cur, pending, err := s.reloadUpgrade(ctx, req)

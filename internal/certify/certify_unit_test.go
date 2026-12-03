@@ -595,3 +595,97 @@ func TestStripeAPIGetWithQuery(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// ── Additional unit tests for helpers without DB/network ─────────────────
+
+// NewFakeClock creates a clock set to the given start time.
+func TestNewFakeClock(t *testing.T) {
+	start := time.Unix(1_700_000_000, 0)
+	c := NewFakeClock(start)
+	if !c.Now().Equal(start) {
+		t.Errorf("NewFakeClock: got %v, want %v", c.Now(), start)
+	}
+}
+
+// randomHex produces a hex string of length 2*n.
+func TestRandomHex(t *testing.T) {
+	h := randomHex()
+	if len(h) != 32 {
+		t.Errorf("randomHex(): len %d, want 32", len(h))
+	}
+	h2 := randomHex()
+	if h == h2 {
+		t.Error("randomHex produced the same value twice (statistically impossible unless broken)")
+	}
+}
+
+// DB.DSN returns the superuser DSN; we build a minimal DB struct directly
+// (no Postgres server needed) and confirm the accessor.
+func TestDBDSN(t *testing.T) {
+	dsn := "postgres://super:pw@localhost:5432/certify_test?sslmode=disable"
+	d := &DB{Name: "certify_test", superDBDSN: dsn}
+	if got := d.DSN(); got != dsn {
+		t.Errorf("DSN: got %q, want %q", got, dsn)
+	}
+}
+
+// Missing with a fully-satisfied native suite returns no missing entries.
+func TestMissingFullNativeSuite(t *testing.T) {
+	rec := Record{SuiteVersion: SuiteVersion, ProrationMode: string(port.ProrationNative)}
+	for group, cases := range domain.CertSuite[SuiteVersion] {
+		for _, c := range cases {
+			rec.Results = append(rec.Results, app.CertificationResult{Capability: group, Case: c, Passed: true})
+		}
+	}
+	// Native proration: preview_equals_charge must also pass.
+	rec.Results = append(rec.Results, app.CertificationResult{Capability: "proration", Case: "preview_equals_charge", Passed: true})
+	if m := Missing(rec); len(m) != 0 {
+		t.Errorf("complete native record should have no missing cases: %v", m)
+	}
+}
+
+// mockState.FetchCurrent for a non-subscription, non-invoice object kind
+// (e.g. ObjectRefund with ErrNotFound) returns the error unchanged — the
+// ErrNotFound branch for subscription/invoice kinds substitutes state, but
+// for other kinds it falls through.
+func TestMockStateFetchCurrentErrNotFoundNonSubNonInv(t *testing.T) {
+	ctx := context.Background()
+	nf := newMockState(&stubProv{err: port.ErrNotFound}, time.Now)
+	// A refund object with ErrNotFound should propagate the error.
+	_, err := nf.FetchCurrent(ctx, domain.ProviderObjectRef{Kind: domain.ObjectRefund, ID: "re_1"})
+	if !errors.Is(err, port.ErrNotFound) {
+		t.Errorf("non-sub non-inv ErrNotFound: got %v, want ErrNotFound", err)
+	}
+}
+
+// mockState.paid substitutes a paid outcome when the fixture is not paid.
+func TestMockStatePaidSubstitutesNonPaid(t *testing.T) {
+	ctx := context.Background()
+	m := newMockState(&stubProv{status: port.PaymentStatus("open"), pending: true}, time.Now)
+	r, err := m.ChangeQuantity(ctx, port.QuantityChange{}, "k")
+	if err != nil || r.Outcome.Status != port.PaymentPaid || r.Pending {
+		t.Errorf("paid substitution: %+v %v", r, err)
+	}
+	if n := m.TakeNotes(); len(n) != 1 || !strings.Contains(n[0], "paid substituted") {
+		t.Errorf("substitution note: %v", n)
+	}
+	// ChangePrice follows the same paid path.
+	m2 := newMockState(&stubProv{status: port.PaymentStatus("open"), pending: true}, time.Now)
+	r2, err2 := m2.ChangePrice(ctx, port.PriceChange{}, "k")
+	if err2 != nil || r2.Outcome.Status != port.PaymentPaid || r2.Pending {
+		t.Errorf("ChangePrice paid substitution: %+v %v", r2, err2)
+	}
+}
+
+// mockState.ChargeOneOff substitutes paid when the fixture outcome is not paid.
+func TestMockStateChargeOneOffSubstitutes(t *testing.T) {
+	ctx := context.Background()
+	m := newMockState(&stubProv{status: port.PaymentStatus("open")}, time.Now)
+	r, err := m.ChargeOneOff(ctx, port.OneOffCharge{}, "k")
+	if err != nil || r.Outcome.Status != port.PaymentPaid {
+		t.Errorf("ChargeOneOff paid substitution: %+v %v", r, err)
+	}
+	if n := m.TakeNotes(); len(n) != 1 || !strings.Contains(n[0], "paid substituted") {
+		t.Errorf("substitution note: %v", n)
+	}
+}

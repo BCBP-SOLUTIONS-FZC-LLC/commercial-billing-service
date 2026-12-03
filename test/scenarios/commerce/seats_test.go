@@ -120,8 +120,13 @@ func TestSeatPurchaseOutcomes(t *testing.T) {
 	if err != nil || res.Status != "requires_action" || res.ClientAction == nil || res.ClientAction.ClientSecret != "pi_seat" {
 		t.Fatalf("3ds %+v %v", res, err)
 	}
-	if got := row("k-seat-3ds1"); got != "requires_action/in_seatpur:"+res.PurchaseID+"/pi_seat" {
+	// BIL-API-4: the secret is in the synchronous response only, never at rest,
+	// and a later read (billing.view) shows the action type without it.
+	if got := row("k-seat-3ds1"); got != "requires_action/in_seatpur:"+res.PurchaseID+"/" {
 		t.Fatalf("3ds row %s", got)
+	}
+	if v, gerr := e.svc.GetSeatPurchase(ctx, owner, tenant, res.PurchaseID); gerr != nil || v.ClientAction == nil || v.ClientAction.Type != "3ds" || v.ClientAction.ClientSecret != "" {
+		t.Fatalf("3ds read %+v %v", v, gerr)
 	}
 	closeOpenSeatPurchases(t, tenant)
 

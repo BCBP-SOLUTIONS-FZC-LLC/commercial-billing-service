@@ -79,3 +79,21 @@ func TestNoOpReads(t *testing.T) {
 		t.Errorf("VerifyPrice: %v", err)
 	}
 }
+
+// FindInvoice always returns (zero, false, nil): manual has no provider
+// invoices so there is never one to find.
+func TestFindInvoiceAlwaysEmpty(t *testing.T) {
+	a, ctx := New(), context.Background()
+	ref, found, err := a.FindInvoice(ctx, port.InvoiceQuery{})
+	if err != nil || found || ref.ProviderInvoiceID != "" {
+		t.Errorf("FindInvoice: got %+v found=%v err=%v; want empty", ref, found, err)
+	}
+}
+
+// DeleteDraftInvoice is unsupported for manual accounts.
+func TestDeleteDraftInvoiceUnsupported(t *testing.T) {
+	a, ctx := New(), context.Background()
+	if err := a.DeleteDraftInvoice(ctx, port.InvoiceRef{}); !errors.Is(err, port.ErrUnsupported) {
+		t.Errorf("DeleteDraftInvoice: %v, want ErrUnsupported", err)
+	}
+}

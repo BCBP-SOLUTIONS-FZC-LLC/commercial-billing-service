@@ -38,3 +38,32 @@ GRANT ALL PRIVILEGES ON DATABASE billing TO billing_migrator;
 GRANT USAGE, CREATE ON SCHEMA public TO billing_migrator;
 GRANT CONNECT ON DATABASE billing TO billing_app, billing_system, billing_audit_drainer, admin_readonly;
 GRANT USAGE ON SCHEMA public TO billing_app, billing_system, billing_audit_drainer, admin_readonly;
+
+-- ── Dependency service databases ─────────────────────────────────────────
+-- Create roles
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'org_membership_app') THEN
+    CREATE ROLE org_membership_app LOGIN PASSWORD 'devpassword' SUPERUSER;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'realm_provisioner_app') THEN
+    CREATE ROLE realm_provisioner_app LOGIN PASSWORD 'devpassword' SUPERUSER;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'commercial_entitlements_app') THEN
+    CREATE ROLE commercial_entitlements_app LOGIN PASSWORD 'devpassword' SUPERUSER;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'entitlements_app') THEN
+    CREATE ROLE entitlements_app LOGIN PASSWORD 'devpassword' SUPERUSER;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'audit_log_app') THEN
+    CREATE ROLE audit_log_app LOGIN PASSWORD 'devpassword' SUPERUSER;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'audit_app') THEN
+    CREATE ROLE audit_app LOGIN PASSWORD 'devpassword' SUPERUSER;
+  END IF;
+END $$;
+
+-- Create databases
+SELECT 'CREATE DATABASE org_membership OWNER org_membership_app' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'org_membership') \gexec
+SELECT 'CREATE DATABASE provisioner OWNER realm_provisioner_app' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'provisioner') \gexec
+SELECT 'CREATE DATABASE commercial_entitlements OWNER entitlements_app' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'commercial_entitlements') \gexec
+SELECT 'CREATE DATABASE audit_log OWNER audit_app' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'audit_log') \gexec

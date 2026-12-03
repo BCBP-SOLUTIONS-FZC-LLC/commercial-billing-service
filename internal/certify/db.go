@@ -36,7 +36,7 @@ func OpenDB(ctx context.Context, serverDSN, runID string) (*DB, error) {
 	if !dbName.MatchString(name) {
 		return nil, fmt.Errorf("run id %q gives an unsafe database name", runID)
 	}
-	pw := randomHex(16)
+	pw := randomHex()
 	stmts := []string{fmt.Sprintf(`CREATE DATABASE %q`, name)}
 	for _, r := range roles {
 		bypass := "NOBYPASSRLS"
@@ -144,8 +144,8 @@ func withDB(dsn, db, user, pw string) string {
 	return u.String()
 }
 
-func randomHex(n int) string {
-	b := make([]byte, n)
+func randomHex() string {
+	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }

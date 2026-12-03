@@ -49,8 +49,13 @@ func TestE2E_DocumentsServed(t *testing.T) {
 	}
 	a := s.get(t, "/asyncapi", nil)
 	expect(t, a, http.StatusOK)
-	if !strings.Contains(a.header.Get("Content-Type"), "yaml") {
+	if !strings.Contains(a.header.Get("Content-Type"), "text/html") {
 		t.Errorf("/asyncapi Content-Type %q", a.header.Get("Content-Type"))
+	}
+	y := s.get(t, "/asyncapi.yaml", nil)
+	expect(t, y, http.StatusOK)
+	if !strings.Contains(y.header.Get("Content-Type"), "yaml") {
+		t.Errorf("/asyncapi.yaml Content-Type %q", y.header.Get("Content-Type"))
 	}
 }
 

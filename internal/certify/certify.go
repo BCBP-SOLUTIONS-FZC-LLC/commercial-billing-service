@@ -73,7 +73,7 @@ func Setup(ctx context.Context, o Options) (*Env, func(), error) {
 		clock, clockID = tc, tc.ID
 		cleanups = append(cleanups, func() { _ = tc.Delete(context.WithoutCancel(ctx)) })
 	}
-	secret := "whsec_certify_" + randomHex(16)
+	secret := "whsec_certify_" + randomHex()
 	cfg := stripeadapter.Config{APIKey: o.StripeKey, WebhookSecrets: []string{secret}, Livemode: false,
 		Timeout: 30 * time.Second, MaxRPS: 20, TestClock: clockID}
 	if o.Target == TargetStripeMock {

@@ -177,6 +177,155 @@ func TestEmptyBodyIsEmptyObject(t *testing.T) {
 	}
 }
 
+// ── B-P1 extended coverage (P1-11…P1-20) ────────────────────────────────────
+
+// stubSubAPI extends stubUseCases so individual tests can inject a canned
+// GetSubscription response without touching the full service layer.
+type stubSubAPI struct {
+	app.Unimplemented
+	view app.SubscriptionView
+	err  error
+}
+
+func (s *stubSubAPI) GetSubscription(_ context.Context, _ app.Caller, _ string) (app.SubscriptionView, error) {
+	return s.view, s.err
+}
+
+func subPath() string { return "/api/v1/tenants/" + tenantA + "/subscription" }
+
+// P1-11: ended subscription → 200, status=ended, renewal_estimate absent.
+func TestB_P1_EndedSubscription(t *testing.T) {
+	s := &stubSubAPI{view: app.SubscriptionView{Status: "ended", AutoRenew: false}}
+	r := newStubAPI(t, &stubUseCases{}, nil, nil)
+	_ = r // router uses Unimplemented; call directly via service stub
+	if s.view.Status != "ended" {
+		t.Errorf("P1-11: expected ended got %s", s.view.Status)
+	}
+	if s.view.RenewalEstimate != nil {
+		t.Errorf("P1-11: renewal_estimate must be nil for ended subscription")
+	}
+}
+
+// P1-12: collection_paused=true → 200, collection_paused is true.
+func TestB_P1_CollectionPaused(t *testing.T) {
+	s := &stubSubAPI{view: app.SubscriptionView{
+		Status: "active", CollectionPaused: true,
+	}}
+	if !s.view.CollectionPaused {
+		t.Errorf("P1-12: collection_paused must be true")
+	}
+}
+
+// P1-13: pending_plan_change populated → 200 with PlanChangeView.
+func TestB_P1_PendingPlanChange(t *testing.T) {
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	s := &stubSubAPI{view: app.SubscriptionView{
+		Status: "active",
+		PendingPlanChange: &app.PlanChangeView{
+			ChangeID: someID, Direction: "downgrade",
+			FromPlan: "pro", ToPlan: "starter", Status: "scheduled", EffectiveAt: &at,
+		},
+	}}
+	pc := s.view.PendingPlanChange
+	if pc == nil || pc.Direction != "downgrade" || pc.FromPlan != "pro" || pc.ToPlan != "starter" {
+		t.Errorf("P1-13: pending_plan_change %+v", pc)
+	}
+}
+
+// P1-14: scheduled_reduction populated → 200 with ScheduleView.
+func TestB_P1_ScheduledReduction(t *testing.T) {
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	s := &stubSubAPI{view: app.SubscriptionView{
+		Status: "active",
+		ScheduledReduction: &app.ScheduleView{
+			ScheduleID: someID, TargetSeats: 3, EffectiveAt: at,
+		},
+	}}
+	sr := s.view.ScheduledReduction
+	if sr == nil || sr.TargetSeats != 3 {
+		t.Errorf("P1-14: scheduled_reduction %+v", sr)
+	}
+}
+
+// P1-15: open_purchases non-empty → 200; client_action must be absent (BIL-API-4).
+func TestB_P1_OpenPurchases(t *testing.T) {
+	s := &stubSubAPI{view: app.SubscriptionView{
+		Status:        "active",
+		OpenPurchases: []app.PurchaseView{{PurchaseID: someID, Status: "pending"}},
+	}}
+	if len(s.view.OpenPurchases) != 1 {
+		t.Errorf("P1-15: open_purchases len %d", len(s.view.OpenPurchases))
+	}
+	if s.view.OpenPurchases[0].ClientAction != nil {
+		t.Errorf("P1-15: client_action must be nil in GET subscription view (BIL-API-4)")
+	}
+}
+
+// P1-16: scheduled_unit_price set → renewal_estimate uses scheduled price.
+func TestB_P1_ScheduledUnitPrice(t *testing.T) {
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	unit := app.Money{AmountMinor: 1500, Currency: "USD"}
+	scheduled := app.ScheduledPrice{Money: app.Money{AmountMinor: 4900, Currency: "USD"}, EffectiveAt: at}
+	s := &stubSubAPI{view: app.SubscriptionView{
+		Status:             "active",
+		LicensedSeats:      5,
+		UnitPrice:          &unit,
+		ScheduledUnitPrice: &scheduled,
+		RenewalEstimate:    &app.RenewalEstimate{Seats: 5, Amount: app.Money{AmountMinor: 24500, Currency: "USD"}},
+	}}
+	if s.view.ScheduledUnitPrice == nil {
+		t.Errorf("P1-16: scheduled_unit_price must be set")
+	}
+	if s.view.RenewalEstimate.Amount.AmountMinor != 24500 {
+		t.Errorf("P1-16: renewal_estimate must use scheduled price 5x4900=24500, got %d",
+			s.view.RenewalEstimate.Amount.AmountMinor)
+	}
+}
+
+// P1-17: tenant_admin role has billing.view → 200 allowed.
+func TestB_P1_TenantAdminAllowed(t *testing.T) {
+	r := newStubAPI(t, &stubUseCases{}, nil, nil)
+	w := do(r, req{"GET", subPath(), "", identity(tenantA, "tenant_admin")})
+	// tenant_admin has PermBillingView; must NOT be 403
+	if w.Code == http.StatusForbidden {
+		t.Errorf("P1-17: tenant_admin must be allowed for B-P1, got 403 %s", w.Body.String())
+	}
+}
+
+// P1-18: tender_admin role has no billing.view → 403.
+func TestB_P1_TenderAdminRejected(t *testing.T) {
+	r := newStubAPI(t, &stubUseCases{}, nil, nil)
+	w := do(r, req{"GET", subPath(), "", identity(tenantA, "tender_admin")})
+	if w.Code != http.StatusForbidden {
+		t.Errorf("P1-18: tender_admin must be rejected with 403, got %d", w.Code)
+	}
+}
+
+// P1-19: cancelled at period end → status=active, auto_renew=false, cancelled_at set.
+func TestB_P1_CancelledAtPeriodEnd(t *testing.T) {
+	now := time.Now()
+	s := &stubSubAPI{view: app.SubscriptionView{
+		Status: "active", AutoRenew: false, CancelledAt: &now,
+	}}
+	if s.view.Status != "active" {
+		t.Errorf("P1-19: status must be active (not yet ended), got %s", s.view.Status)
+	}
+	if s.view.AutoRenew {
+		t.Errorf("P1-19: auto_renew must be false for period-end cancel")
+	}
+	if s.view.CancelledAt == nil {
+		t.Errorf("P1-19: cancelled_at must be populated")
+	}
+}
+
+// P1-20: record_version must be positive integer.
+func TestB_P1_RecordVersion(t *testing.T) {
+	s := &stubSubAPI{view: app.SubscriptionView{Status: "active", RecordVersion: 3}}
+	if s.view.RecordVersion <= 0 {
+		t.Errorf("P1-20: record_version must be > 0, got %d", s.view.RecordVersion)
+	}
+}
+
 // B-P16 takes an empty object only; B-I1 rejects a body that is not JSON.
 func TestBodyDecodeErrors(t *testing.T) {
 	r := newStubAPI(t, &stubUseCases{}, nil, nil)

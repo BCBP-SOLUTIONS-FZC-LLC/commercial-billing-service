@@ -2,7 +2,7 @@
 
 // Package commerce_test drives the commerce use cases (money, plan change,
 // seats, add-ons, tenant reads, operator views) through their less-travelled
-// paths on Postgres 17 with the production roles (test/testkit): scripted
+// paths on Postgres 19 with the production roles (test/testkit): scripted
 // provider outcomes and errors, IAM / Entitlements answers, and storage
 // faults injected at the repository ports, so each refusal, rollback and
 // retry path of LLD §8 is asserted against the database, the outbox and the
