@@ -1,6 +1,6 @@
 # commercial-billing: server, jobs and migrate binaries in one distroless,
-# non-root image (LLD §13). Base images follow the IAM services; pin them to
-# digests before the first release (make pin-base-images in the IAM repos).
+# non-root image (LLD §13). Base images are pinned to digests (make
+# pin-base-images in the IAM repos refreshes them).
 FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS builder
 WORKDIR /build
 

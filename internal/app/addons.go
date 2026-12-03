@@ -329,6 +329,7 @@ func (s *Service) purchaseTokenAddon(ctx context.Context, c Caller, tenantID str
 		Metadata:    map[string]string{"tenant_id": tenantID, "purpose": "token_addon", "purchase_id": p.PurchaseID}}, "addon:"+p.PurchaseID)
 	var action port.ErrActionRequired
 	var declined port.ErrDeclined
+	var secret string // 3-D Secure client_secret: returned to this caller only, never stored (BIL-API-4)
 	switch {
 	case errors.As(err, &declined) || err == nil && res.Outcome.Status == port.PaymentDeclined:
 		code := declined.Code
@@ -337,11 +338,11 @@ func (s *Service) purchaseTokenAddon(ctx context.Context, c Caller, tenantID str
 		}
 		return s.addonDeclined(ctx, c, acct, p, res.Invoice.ProviderInvoiceID, code)
 	case errors.As(err, &action) || err == nil && res.Outcome.Status == port.PaymentRequiresAction:
-		secret := action.ClientSecret
+		secret = action.ClientSecret
 		if secret == "" {
 			secret = res.Outcome.ClientSecret
 		}
-		p.Status, p.ClientAction = domain.PurchaseRequiresAction, mustJSON(ClientAction{Type: "3ds", ClientSecret: secret})
+		p.Status, p.ClientAction = domain.PurchaseRequiresAction, storedClientAction("3ds")
 	case err != nil && res.Invoice.ProviderInvoiceID != "" && !acct.DefaultPMSet:
 		// No default payment method: the customer pays on the provider's
 		// hosted invoice page (B-P23).
@@ -401,7 +402,7 @@ func (s *Service) purchaseTokenAddon(ctx context.Context, c Caller, tenantID str
 	if err != nil {
 		return PurchaseView{}, err
 	}
-	return addonView(p), nil
+	return addonView(p).withSecret(secret), nil
 }
 
 // notEligible is 409 ADDON_NOT_ELIGIBLE with its reason (BIL-ADD-1).
@@ -572,12 +573,7 @@ func addonView(p domain.QuotaAddonPurchase) PurchaseView {
 			v.Activation = "sent" // Billing reports only that the event was published (§5.4.1 B-P21)
 		}
 	}
-	if len(p.ClientAction) > 0 {
-		var ca ClientAction
-		if json.Unmarshal(p.ClientAction, &ca) == nil {
-			v.ClientAction = &ca
-		}
-	}
+	v.ClientAction = readClientAction(p.ClientAction)
 	return v
 }
 
