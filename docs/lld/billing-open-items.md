@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Billing LLD | `commercial-lld-billing-service.md` rev 0.83 (base HLD v0.69). The LLD's §16.1 register is the source of truth for every BL-OQ item; this file holds the per-team detail and actions for the items that are **not closed** |
+| Billing LLD | `commercial-lld-billing-service.md` rev 0.84 (base HLD v0.69). The LLD's §16.1 register is the source of truth for every BL-OQ item; this file holds the per-team detail and actions for the items that are **not closed** |
 | Date | 2026-11-26 (IAM status updated from IAM's replies in the hand-off doc "Billing — IAM Open Items Hand-off", 2026-11-26); Entitlements findings F-5, F-6 and the RP queue-name note added 2026-11-27 (contract check, Billing LLD rev 0.59); Realm Provisioner compatibility check 2026-11-27 at `fac6ea0` (R-1 to R-6, Billing LLD rev 0.63), re-checked after RP #65/#66 at `d3f4e3c` (Billing LLD rev 0.64); Entitlements' fixes for BL-OQ-28 re-checked 2026-11-27 at `13ab5c7` (PR #4, Billing LLD rev 0.62); HLD v0.66 absorbed 2026-11-28 (Billing LLD rev 0.70: BL-OQ-29 and BL-OQ-30 closed, §3.1 done); BL-OQ-31 replies (Entitlements, AuthZ Enrichment, Audit Log) absorbed and BL-OQ-32 added 2026-11-29 (Billing LLD rev 0.76; Entitlements re-checked at `d4def73`, AuthZ at `b1f980b`, Audit Log at `61e112c`); Billing's migrations consolidated into `000001_initial_schema` before the first deployment, 2026-11-29 (Billing LLD rev 0.76; nothing for other teams: SRE runs `cmd/migrate` as before) |
 | From | Commercial Team (Billing) |
 | Deployment state | No service is deployed to any environment. "Done" means merged **and** promoted with each environment (dev → staging → production) |
@@ -487,7 +487,7 @@ A-10 role + PCI names holders ────────────────�
 | — | SB-2 Pact: broker URL, credentials path, provider name, verification branch (Q2); provider verification in CI | **Billing** | Open: blocks the BFF's consumer contract |
 | BL-OQ-12 | NTF-3 messages | Notification + Commercial | Open |
 | BL-OQ-24 | `UsagePeriodClosed` contract | Usage & Metering | **Closed** (rev 0.79); consumer enablement waits on Glue registration and Audit Log D-33 per environment |
-| W-8 | Add-on event publish | Billing | **Built** (Phase 6, `feat/billing-phase-6-flows`): purchase and refund events through the outbox; not deployed; Glue registration per environment open |
+| W-8 | Add-on event publish | Billing | **Built** (Phase 6, merged to `main`): purchase and refund events through the outbox; not deployed; Glue registration per environment open |
 | W-9 | Eligibility read | Billing | **Built** (`adapters/entitlementsclient`, B-P19 / B-P20, LLD §8.7); not deployed; works once Entitlements deploys `e18c0e6` or later (PR #4: F-1, F-2); for trial tenants, `d4def73` or later (PRs #8 + #9, BL-OQ-31 a) |
 | W-10 | Egress to Entitlements | Billing | **Built** in the chart's server NetworkPolicy (namespace `commercial`, pod `commercial-entitlements`, LLD §10.2); not deployed. A NetworkPolicy cannot limit the path: restricting Billing to the one `GET` needs an AuthorizationPolicy on the Entitlements side (open, with F-2) |
 | — | Contract test incl. Entitlements schema | Billing | **Done** 2026-11-26 |

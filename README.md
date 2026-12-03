@@ -15,12 +15,12 @@ It never holds card data (PCI SAQ A), and it is on no per-request hot path.
 
 **Design:**
 - Refines the Commercial Domain HLD **v0.69**.
-- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.83 (revision history at the top). It is the source of truth for everything here.
+- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.84 (revision history at the top). It is the source of truth for everything here.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) has the diagrams and runtime flows.
 
 **State:**
-- Phases 0–8 are implemented. Phases 0–5 are on the stacked branches `feat/billing-phase-0-scaffolding` … `feat/billing-phase-5-api`. Phases 6–8 and everything after them are on `feat/billing-phase-6-flows`: platform-library routing, RFC 9457 errors, the observability standard, the test suites, CI/CD, and the fixes from two production-readiness review rounds (LLD rev 0.59 and 0.60).
-- `main` holds only the LLD. Nothing is deployed to any environment.
+- Phases 0–8 are implemented and merged to `main`, with everything after them: platform-library routing, RFC 9457 errors, the observability standard, the test suites, CI/CD, and the fixes from two production-readiness review rounds (LLD rev 0.59 and 0.60). The stacked phase branches are gone; all work now arrives on `main` through pull requests.
+- Nothing is deployed to any environment.
 - Before go-live: the cross-team items in [`docs/lld/billing-open-items.md`](docs/lld/billing-open-items.md) (among them Entitlements' BL-OQ-28 findings, Audit Log `v0.3.0` before token add-ons and the CD-59 settle-only sign-in), certification of Stripe adapter 1.1.0, the Loki rules for the log-based alerts, and the LLD §20.10 go-live checks.
 
 ---
@@ -1093,7 +1093,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, how to extend the service, tes
    - OpenAPI: `go test ./internal/adapters/http -run Golden -update`;
    - event schemas: `make schema-extract`;
    - metric inventory: `make metrics-inventory`.
-5. **Follow the branch rules:** one branch per phase or flow (`feat/billing-phase-<n>-<slug>`); never commit to `main`; production changes need a PCI owner group reviewer.
+5. **Follow the branch rules:** one branch per change, named `feat/`, `fix/`, `docs/` or `chore/<topic>` (see `CONTRIBUTING.md`), based on `main`; never commit to `main`; production changes need a PCI owner group reviewer.
 
 | Document | Description |
 |---|---|

@@ -20,9 +20,9 @@ This file provides guidance to Claude Code when working with **commercial-billin
 - webhook B-W1 `POST /api/v1/webhooks/:provider` (provider signature only);
 - operator routes B-O1…B-O19 (`/api/v1/operator/…`; `403` until `OPERATOR_PATH_LIVE=true`, `BIL-AUTH-6`).
 
-**Status:** Phases 0–8 are implemented. Phases 0–5 sit on the stacked branches `feat/billing-phase-0-scaffolding` … `feat/billing-phase-5-api`; phases 6–8 and all later work (platform-library routing, RFC 9457, observability standard, tests, CI/CD, and the two production-readiness review rounds of LLD rev 0.59 and 0.60) are on `feat/billing-phase-6-flows`. `main` holds only the LLD. Nothing is deployed to any environment. Go-live still waits on cross-team items (`docs/lld/billing-open-items.md`), the Stripe adapter 1.1.0 certification and the LLD §20.10 checks.
+**Status:** Phases 0–8 are implemented and merged to `main`, with all later work (platform-library routing, RFC 9457, observability standard, tests, CI/CD, and the two production-readiness review rounds of LLD rev 0.59 and 0.60). Nothing is deployed to any environment. Go-live still waits on cross-team items (`docs/lld/billing-open-items.md`), the Stripe adapter 1.1.0 certification and the LLD §20.10 checks.
 
-**LLD:** `docs/lld/commercial-lld-billing-service.md` (rev 0.83 at the time of writing; read the header) is the source of truth. **Implement what it says; don't invent endpoints, fields, events, statuses or config.** Open items and hand-offs to other teams: `docs/lld/billing-open-items.md` (there is no `docs/handoff/` directory any more). Invariant coverage: `docs/invariants-coverage.md`.
+**LLD:** `docs/lld/commercial-lld-billing-service.md` (rev 0.84 at the time of writing; read the header) is the source of truth. **Implement what it says; don't invent endpoints, fields, events, statuses or config.** Open items and hand-offs to other teams: `docs/lld/billing-open-items.md` (there is no `docs/handoff/` directory any more). Invariant coverage: `docs/invariants-coverage.md`.
 
 Detail lives in the topic files next to this one:
 - `key-files.md`: per-file notes;
@@ -123,6 +123,6 @@ Each invariant is referenced by ID in a comment at its enforcement point and has
 - Every LLD revision gets a row in its revision history and the header `Status` line bumps to the new rev.
 - Generated files are never hand-edited: `docs/swagger/openapi.json`, `internal/adapters/eventbus/schemas/*.json`, `docs/observability/metric-registry.md` (a hook blocks it).
 - `.env` holds secrets and is never edited; change `.env-example`.
-- One branch per phase/flow (`feat/billing-phase-<n>-<slug>`); never commit to `main`; production changes need a PCI owner group reviewer (HLD §15.4).
+- One branch per change (`feat/`, `fix/`, `docs/` or `chore/<topic>`), based on `main`; never commit to `main`; production changes need a PCI owner group reviewer (HLD §15.4).
 - Cross-team requests and hand-offs are recorded in `docs/lld/billing-open-items.md` (by team, plus the §7 tracker), not in separate files.
 - Never commit binaries: build with `make build` (`bin/`); `.gitignore` ignores only the root-level `/server`, `/jobs`, `/migrate`, `/certify` and `/commercial-billing` (root-anchored, so `cmd/server/` stays visible).
