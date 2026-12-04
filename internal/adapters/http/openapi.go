@@ -108,7 +108,7 @@ func (g *schemaGen) operation(d routeDef, pathNames []string) obj {
 	case d.ID == "B-I1":
 		desc = append(desc, "mTLS principal cluster.local/ns/bff/sa/bff-signup only (BIL-AUTH-3); Idempotency-Key must be charge:<tenant_id>.")
 	case d.ID == "B-I2":
-		desc = append(desc, "mTLS principal cluster.local/ns/tender-app/sa/notification-router only; 404 BILLING_CONTACT_NOT_FOUND when no contact email is set. Never logs the address.")
+		desc = append(desc, "mTLS principal cluster.local/ns/notification/sa/notification-router only; 404 BILLING_CONTACT_NOT_FOUND when no contact email is set. Never logs the address.")
 	}
 	params := []any{}
 	for _, n := range pathNames {

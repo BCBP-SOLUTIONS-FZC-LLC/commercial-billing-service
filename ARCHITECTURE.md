@@ -898,7 +898,7 @@ Full table: LLD §9.5. Runbooks: [`docs/runbooks/`](docs/runbooks/) (27 files: a
   - Istio native sidecars for the server and the CronJobs (Istio ≥ 1.24, Kubernetes ≥ 1.30); the migrate Job runs without one;
   - the sidecar's inbound listener appends the verified client certificate to `X-Forwarded-Client-Cert` (`APPEND_FORWARD`, the sidecar default; `forwardClientCertDetails` in ProxyConfig applies to gateways only); B-I1 reads its caller from the last element. `PeerAuthentication` `STRICT` on Billing's workloads stops a plaintext caller from writing that element itself;
   - metrics scrape (`metrics.scrapeMode`): `plaintext` (default; Prometheus outside the mesh) leaves the metrics port `PERMISSIVE`, serving `/metrics` only, authorised by `metrics.monitoringCIDRs` when set or by the NetworkPolicy (monitoring namespace) alone; `mesh` keeps `STRICT` on every port and authorises by namespace;
-  - NetworkPolicy and Istio AuthorizationPolicy admit only `bff/bff-signup` on B-I1 and only `tender-app/notification-router` on B-I2 (`GET`, exact path shape);
+  - NetworkPolicy and Istio AuthorizationPolicy admit only `bff/bff-signup` on B-I1 and only `notification/notification-router` on B-I2 (`GET`, exact path shape);
   - egress to Entitlements is allowed only on the eligibility `GET` (W-10); istiod on 15012; HTTPS to public addresses, plus `networkPolicy.awsEndpointCIDRs` (server only) for VPC interface endpoints and an optional `networkPolicy.egressGateway`;
   - CronJob and migrate pods have their own NetworkPolicies (CronJobs: DNS, istiod, Postgres, Core and RP, 443, Pushgateway, OTel; migrate: DNS and 5432);
   - the monitoring namespace may reach `/metrics`.
