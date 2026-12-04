@@ -320,7 +320,7 @@ docs/
   observability/          metric-registry.md (generated), registry-proposals.md
   swagger/                openapi.json (generated)
   invariants-coverage.md
-scripts/                  init-db.sql, init-floci.sh, check-first-deploy.sh, testclock/
+scripts/                  init-db.sql, init-floci.sh, check-first-deploy.sh, seed-master.sh, testclock/
 .githooks/                pre-commit, pre-push
 .github/                  workflows/ (7), scripts/, schema-gov-requirements.txt, CODEOWNERS, templates
 .claude/                  Claude Code notes, hook, /ci-local skill, reviewer agents
@@ -341,7 +341,7 @@ Binaries are built into `bin/` (`make build`); never commit one. `.gitignore` al
 
 ### Storage and messaging
 
-- **PostgreSQL 17:**
+- **PostgreSQL 19:**
   - 25 Billing tables, 18 of them tenant-scoped with `FORCE ROW LEVEL SECURITY`;
   - platform-events' `outbox_events`, `outbox_dead_letters` and `processed_events`, plus platform-audit's `pending_audit_entries`;
   - two pools: `billing_app` (RLS) and `billing_system` (BYPASSRLS, for the listed cross-tenant paths only);
@@ -1061,7 +1061,7 @@ Tenant reads (B-P1, histories, invoices from Postgres) need no other service, ex
 
 | System | Role |
 |---|---|
-| PostgreSQL 17 (+ PgBouncer) | Primary store; RLS; outbox, inbox, audit outbox |
+| PostgreSQL 19 (+ PgBouncer) | Primary store; RLS; outbox, inbox, audit outbox |
 | AWS SNS | `billing-events` |
 | AWS SQS | `tenant-billing-q`, `usage-billing-q` (each with a `-dlq`) |
 | AWS Glue Schema Registry | `billing-events` — versions resolved by definition at startup |

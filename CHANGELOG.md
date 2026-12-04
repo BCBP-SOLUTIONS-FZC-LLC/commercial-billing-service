@@ -13,6 +13,12 @@ This service has never been deployed to any environment, and there is no release
 - Route count 47 → 48; OpenAPI regenerated.
 - **Open (Notification questions):** the contact's locale is not stored (Notification uses the tenant's default); whether the contact also gets the day-30 suspension email, whether `TenantSubscriptionCancelled.reason` may be shown, and whether `invoice_ref` has a customer-facing URL are Commercial decisions not made here.
 
+### Added (2026-12-04 — LLD rev 0.85: subscription unit tests and local seed script)
+
+- **`internal/adapters/http/subscription_test.go`** (718 lines): unit tests for the six subscription HTTP endpoints — B-P1 `GET /subscription`, B-P4 `POST /subscription/checkout`, B-P12 `POST /subscription/cancel`, B-P13 `POST /subscription/resume`, B-P14 `POST /subscription/reactivate`, B-P22 `GET /subscription/history`. Uses a `subscriptionStub` service double against the production router; perspectives: happy paths, auth guards, input validation, service errors, infrastructure failures and boundary values.
+- **`scripts/seed-master.sh`**: idempotent local seed for manual testing of subscription endpoints against the full local stack (`make docker-up && make migrate && make run`). Uses fixed, memorable UUIDs with `ON CONFLICT DO NOTHING`. Read-only tenants created via B-O1 (operator stub); mutation tenants (cancel, resume, reactivate) written directly via the system pool to bypass the provider restriction. Safe to re-run.
+- **README fixes found in this review:** scripts listing updated; two stale `PostgreSQL 17` references in the Repository layout and dependency table corrected to `PostgreSQL 19`.
+
 ### Changed (2026-12-04 — LLD rev 0.84: repository state)
 
 - Documentation said the code sat on stacked `feat/billing-phase-*` branches and `main` held only the LLD. All phases are merged to `main` and the branches are deleted: README, ARCHITECTURE, CONTRIBUTING (base branch is `main`), `.claude/CLAUDE.md`, VERSIONING (release blocker 1 removed and the rest renumbered), the LLD status and deployment-stage lines, and open item W-8 are corrected.
