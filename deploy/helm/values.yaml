@@ -285,7 +285,7 @@ networkPolicy:
     app.kubernetes.io/name: bff-signup
   # Notification's router calls B-I2 (billing contact). Namespace and
   # ServiceAccount come from Notification's hand-off (2026-12-05); the pod
-  # label is assumed and must be confirmed by Notification.
+  # label was confirmed by Notification on 2026-12-05.
   notificationNamespace: tender-app
   notificationPodLabels:
     app.kubernetes.io/name: notification-router
