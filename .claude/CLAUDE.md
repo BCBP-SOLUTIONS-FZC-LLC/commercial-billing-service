@@ -16,7 +16,7 @@ This file provides guidance to Claude Code when working with **commercial-billin
 
 **Callers:**
 - tenant routes B-P1…B-P26 (`/api/v1/tenants/:id/…`, through the gateway with CD-19 headers);
-- internal B-I1 (Signup BFF only, mTLS principal from `X-Forwarded-Client-Cert`);
+- internal B-I1 (Signup BFF only) and B-I2 (billing contact for Notification's router only), mTLS principal from `X-Forwarded-Client-Cert`;
 - webhook B-W1 `POST /api/v1/webhooks/:provider` (provider signature only);
 - operator routes B-O1…B-O19 (`/api/v1/operator/…`; `403` until `OPERATOR_PATH_LIVE=true`, `BIL-AUTH-6`).
 

@@ -14,7 +14,7 @@ LLD §11 (observability), §12 (configuration), §13 (deployment), §19 (first d
 | Bus | `SNS_BILLING_EVENTS_TOPIC_ARN`, `SQS_TENANT_BILLING_QUEUE_URL` (server only), `SQS_USAGE_BILLING_QUEUE_URL` (only with `USAGE_BILLING_CONSUMER_ENABLED=true`), `GLUE_REGISTRY_NAME`, `SQS_MAX_RECEIVE_COUNT`, `SQS_DRAIN_TIMEOUT` / `OUTBOX_DRAIN_TIMEOUT` (capped at 15 s), `OUTBOX_*` (HLD §9.3 v0.66: `OUTBOX_MAX_ATTEMPTS` 10, `OUTBOX_RETRY_BACKOFF` 30 s, `OUTBOX_MAX_RETRY_BACKOFF` 5 min) |
 | Provider | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRETS`, `STRIPE_API_VERSION`, `STRIPE_TIMEOUT_MS` (8000), `ENABLED_PAYMENT_PROVIDERS`, `DEFAULT_PAYMENT_PROVIDER`, `PROVIDER_REGISTRY_REFRESH`, `PROVIDER_CERT_SUITE_VERSION` |
 | Callees | `CORE_BASE_URL` / `CORE_TIMEOUT_MS` (3000), `RP_BASE_URL` / `RP_TIMEOUT_MS` (30000), `ENTITLEMENTS_BASE_URL` / `ENTITLEMENTS_TIMEOUT_MS` (1000) |
-| Identity | `BFF_CALLER_PRINCIPAL`, `COMMERCIAL_SYSTEM_PRINCIPAL` |
+| Identity | `BFF_CALLER_PRINCIPAL`, `NOTIFICATION_CALLER_PRINCIPAL`, `COMMERCIAL_SYSTEM_PRINCIPAL` |
 | Timers | `SCA_ABANDON_AFTER` (30 min), `SAGA_ALERT_AFTER` (fixed 30 min, `BIL-OPS-5`), `SEATS_AFTER_CONVERSION_DELAY` (120 s), `IDEMPOTENCY_TTL_HOURS` (72), `PURCHASE_ABANDON_AFTER`, `CHECKOUT_TTL` |
 | Money | `DEFAULT_CURRENCY`, `MIN_CHARGE_MINOR`, `REVIEW_THRESHOLD_MINOR`, `PRORATION_BELOW_MINIMUM` |
 
@@ -47,7 +47,7 @@ Schedules are in `cmd/jobs/main.go` and Helm `values.yaml` (`cronjobs.jobs`, ren
 - **Startup and shutdown:** deterministic checks (configuration, Glue schema versions, each enabled queue's `RedrivePolicy` outside dev, a transient lookup error gets 3 attempts, then the server starts and resolves the DLQ again on forward) run before the listeners open. Shutdown: readiness off → `SHUTDOWN_DRAIN_DELAY` (≤ 5 s) → API drain ∥ workers (≤ 25 s) → pools closed once with `DrainAndClose` (≤ 11 s) → metrics listener (≤ 2 s) → tracer, logger last; worst case 48 s within 50 s. A background loop that stops is restarted in-process with backoff (1 s → 5 min) and alerted; liveness fails only on the platform-audit runner's `Alive()`.
 - **Mesh:** Istio native sidecars for the server and the CronJobs (Istio ≥ 1.24, Kubernetes ≥ 1.30). The sidecar's inbound listener appends the verified client certificate to `X-Forwarded-Client-Cert` (`APPEND_FORWARD`, the sidecar default; `forwardClientCertDetails` in ProxyConfig applies to gateways only); B-I1 reads the last element (`BIL-AUTH-3`). `PeerAuthentication` `STRICT` on Billing's workloads prevents plaintext spoofing. `metrics.scrapeMode`: `plaintext` (default; Prometheus outside the mesh, metrics port `PERMISSIVE`, authorised by `metrics.monitoringCIDRs` or by NetworkPolicy alone) or `mesh` (`STRICT` everywhere, authorised by namespace). In `mesh` mode the ServiceMonitor's TLS settings are platform-specific.
 - **NetworkPolicy and AuthorizationPolicy:**
-  - B-I1 is admitted only from `bff/bff-signup` on 8080;
+  - B-I1 is admitted only from `bff/bff-signup` on 8080; B-I2 only from `tender-app/notification-router` (`GET`, `/api/v1/internal/tenants/*/billing-contact`; pod label assumed, `networkPolicy.notificationPodLabels`);
   - egress to Entitlements is allowed only for the eligibility `GET`;
   - the monitoring namespace may reach `/metrics`;
   - HTTPS egress to public addresses, plus `networkPolicy.awsEndpointCIDRs` (server only) for VPC interface endpoints and optional `networkPolicy.egressGateway`;

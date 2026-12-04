@@ -32,7 +32,7 @@ Billing has no Go package for another service to import. Its "public API" is the
 | In scope (SemVer applies) | Out of scope (may change without MAJOR) |
 |---------------------------|------------------------------------------|
 | **The 48 endpoint IDs** (LLD §5.3, `internal/adapters/http/routes.go`, `internal/adapters/webhook`): tenant `/api/v1/tenants/:id/*` (B-P1…B-P26), internal B-I1 and B-I2, webhook B-W1, operator `/api/v1/operator/*` (B-O1…B-O19) — method, path, documented request and response field names, idempotency rule, required permission | `internal/*` package structure, exported Go identifiers, file layout; gin route-group internals |
-| **Authorization contract:** the six `commercial.*` permission names and the role → permission map (Finance-approved, `BIL-AUTH-7`), the CD-19 headers, the B-I1 caller principal (`BFF_CALLER_PRINCIPAL`), `Idempotency-Key: charge:<tenant_id>` on B-I1, `Idempotent-Replayed` and `Retry-After` semantics | The idempotency record's internal storage (`idempotency_records` columns) |
+| **Authorization contract:** the six `commercial.*` permission names and the role → permission map (Finance-approved, `BIL-AUTH-7`), the CD-19 headers, the B-I1 caller principal (`BFF_CALLER_PRINCIPAL`) and the B-I2 caller principal (`NOTIFICATION_CALLER_PRINCIPAL`), `Idempotency-Key: charge:<tenant_id>` on B-I1, `Idempotent-Replayed` and `Retry-After` semantics | The idempotency record's internal storage (`idempotency_records` columns) |
 | **The six produced event types** on `billing-events` and their payload fields (LLD §7.3, `internal/domain/events.go`, `api/asyncapi.yaml`): `TenantPlanChanged`, `TenantSeatsChanged`, `TenantPaymentPastDue`, `TenantSubscriptionCancelled`, `TenantReactivated`, `TenantQuotaAddOnChanged` — plus the envelope fields consumers read (`id`, `type`, `source = commercial-billing`, `subject`, `tenant_id`, `time`) and their semantics (snapshots, `time` = Billing's clock at commit, `billing_ref` idempotency, refund `purchase_ref` is a UUID) | Envelope field order and JSON key order; Glue wire-format header internals; the Glue schema-version UUID (it changes with every schema version by design); which outbox row id an event got |
 | **Consumed events and their names:** `tenant-billing-q` (`TenantConverted`, `TenantSuspended`, `TenantReactivated`, `TenantOffboarded`) and `usage-billing-q` (`UsagePeriodClosed`); the inbox consumer names `processed_events.consumer = "tenant-billing"` / `"usage-billing"` (renaming one would re-process every retained message) | Internal dedup mechanics (`inbox.Store`) |
 | **Error codes** (`internal/domain/errors.go`, the 71-code §17 catalogue — e.g. `SUBSCRIPTION_ALREADY_EXISTS`, `PAYMENT_ACTION_REQUIRED`, `ENTITLEMENTS_UNAVAILABLE`), their HTTP statuses, the problem type URIs `https://errors.bcbpsolutions.com/commercial/<code-kebab>`, and documented extension members (`billing_subscription_id`, `required_permission`, `decline_reason`, `action`, …). Codes are frozen once published (CD-31) | Exact `title` and `detail` wording; `traceId` / `instance` / `timestamp` values |
@@ -95,7 +95,7 @@ No support-window policy exists yet. Once `v1.0.0` runs in production, this sect
 ## Consume a release
 
 This service is **not** consumed with `go get`; don't add this module as a dependency. It is consumed as:
-- a **container image** on the mesh: tenant routes through the gateway, B-I1 for the Signup BFF only, B-W1 for the provider, operator routes through the operator gateway;
+- a **container image** on the mesh: tenant routes through the gateway, B-I1 for the Signup BFF only, B-I2 for Notification only, B-W1 for the provider, operator routes through the operator gateway;
 - the **Helm chart** in `deploy/helm/`;
 - **events** on `billing-events`.
 
@@ -232,11 +232,12 @@ The remaining go-live checks are LLD §20.10.
    - Realm Provisioner (RP-3, RP-4, RP-11, `billing-realm-q`);
    - Entitlements (eligibility `GET`, `billing-entitlements-q`, the contract test);
    - the Signup BFF (B-I1);
+   - Notification (B-I2, the billing contact);
    - Audit Log, Notification and AuthZ Enrichment (their queues);
    - the tenant admin UI;
    - whoever owns the Helm deployment.
 
-   Coordinate first anything that touches an event type or payload, B-I1, a permission name, the inbox consumer names or a feature flag's per-environment value. Those have the widest reach.
+   Coordinate first anything that touches an event type or payload, B-I1, B-I2, a permission name, the inbox consumer names or a feature flag's per-environment value. Those have the widest reach.
 
 ### Pre-release tags (optional)
 

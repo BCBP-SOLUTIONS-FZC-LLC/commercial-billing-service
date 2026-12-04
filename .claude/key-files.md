@@ -35,7 +35,7 @@ Per-file notes on wiring decisions and where invariants are enforced. When a not
 ## App (`internal/app`)
 
 - **`service.go`**: `Service` holds the ports. `locked(ctx, tenantID, fn)` takes the per-tenant advisory lock (`BIL-CONC-1`); every subscription/purchase/saga write goes through it.
-- **`authorizer.go`**: `RequirePermission`, `RequireTenantMatch`, `RequirePlatformOperator` (with the `OPERATOR_PATH_LIVE` gate), `RequireBFFCaller`, `RejectSystemCaller`.
+- **`authorizer.go`**: `RequirePermission`, `RequireTenantMatch`, `RequirePlatformOperator` (with the `OPERATOR_PATH_LIVE` gate), `RequireBFFCaller`, `RequireNotificationCaller` (B-I2), `RejectSystemCaller`.
 - **`direct_signup.go`**: B-I1. Provider customer before the account row, outside any transaction (`BIL-CONC-2`). A retry after 3-D Secure continues the same `incomplete` subscription; a live one, or a different plan, interval or seats, is `409 SUBSCRIPTION_ALREADY_EXISTS`.
 - **`conversion.go`, `operator_conversion.go`**: trial conversion saga (B-P2, B-O1), RP-3, `TenantConverted`.
 - **`seats.go`, `plan_change.go`, `addons.go`, `lifecycle.go`, `suspension.go`, `money.go`, `admin.go`**: the §8 flows. **`tenant_reads.go`**: payment methods, invoices, history and billing contact (B-P15…B-P18, B-P24…B-P26). **`operator_views.go`**: B-O4…B-O7, B-O13. **`api.go`**: request types (with §10.4 `binding` tags) and §5.4 view types.
@@ -50,7 +50,7 @@ Per-file notes on wiring decisions and where invariants are enforced. When a not
 
 ## Adapters (`internal/adapters`)
 
-- **`http/api.go`**: prefixes (`/api/v1/tenants/:id`, `/api/v1/operator`). **`routes.go`**: the route table (46 IDs: B-P1…B-P26, B-I1, B-O1…B-O19; B-W1 is the webhook adapter's): ID, method, path, idempotency rule, handler. **`router.go`**: groups, middleware, probes. **`middleware.go`**: CD-19 headers and the XFCC principal (last element). **`errors.go`**: `writeError` → `gincommon.AbortWithProblem`.
+- **`http/api.go`**: prefixes (`/api/v1/tenants/:id`, `/api/v1/operator`). **`routes.go`**: the route table (47 IDs: B-P1…B-P26, B-I1, B-I2, B-O1…B-O19; B-W1 is the webhook adapter's): ID, method, path, idempotency rule, handler. **`router.go`**: groups, middleware, probes. **`middleware.go`**: CD-19 headers, the XFCC principal (last element), `requireBFFCaller` and `requireNotificationCaller`. **`errors.go`**: `writeError` → `gincommon.AbortWithProblem`.
 - **`http/idempotency.go`**: §9.2: claim `idempotency_records`, replay the stored response (the same JSON, not the same bytes: `response_body` is `jsonb`) with `Idempotent-Replayed: true`, `409 REQUEST_IN_PROGRESS` + `Retry-After`; B-I1 body mismatch → `409 SUBSCRIPTION_ALREADY_EXISTS`, elsewhere `422 IDEMPOTENCY_KEY_REUSED`.
 - **`http/bind.go`**: local JSON decode (unknown fields rejected on tenant/operator routes, tolerated on B-I1, §10.4); errors via `gincommon.BindingError`.
 - **`http/openapi.go`**: OpenAPI 3.1 generated from the route table and DTOs, served at `/openapi.json`; `docs/swagger/openapi.json` is kept equal by `TestOpenAPIGolden`.

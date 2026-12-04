@@ -4,12 +4,13 @@ Summary only. The contracts are LLD §5 (API), §7 (events) and §18 (integratio
 
 ## Inbound HTTP (LLD §5.3)
 
-47 endpoint IDs: 46 in the route table (41 paths and 46 operations in the OpenAPI document) plus B-W1, which the webhook adapter registers.
+48 endpoint IDs: 47 in the route table (42 paths and 47 operations in the OpenAPI document) plus B-W1, which the webhook adapter registers.
 
 | Group | IDs | Path prefix | Caller and guard |
 |---|---|---|---|
 | Tenant | B-P1 … B-P26 | `/api/v1/tenants/:id/…` | Gateway with CD-19 headers `x-user-id`, `x-tenant-id`, `x-tenant-roles`. `x-tenant-id` = path `:id` (`BIL-API-2`); one permission per route (`BIL-AUTH-1`, `BIL-AUTH-7`) |
 | Internal | B-I1 | `POST /api/v1/internal/subscriptions/authorize-and-charge` | Signup BFF only: SPIFFE `cluster.local/ns/bff/sa/bff-signup` from `X-Forwarded-Client-Cert` (`BIL-AUTH-3`, `BFF_CALLER_PRINCIPAL`) |
+| Internal | B-I2 | `GET /api/v1/internal/tenants/:id/billing-contact` | Notification router only: SPIFFE `cluster.local/ns/tender-app/sa/notification-router` (`BIL-AUTH-8`, `NOTIFICATION_CALLER_PRINCIPAL`). `{name, email}`; `404 BILLING_CONTACT_NOT_FOUND` when no contact email; no body, no idempotency key |
 | Webhook | B-W1 | `POST /api/v1/webhooks/:provider` | Provider signature only; no tenant header trusted (`BIL-AUTH-5`). Gateway rate limit 50 rps per client IP (one bucket per IPv4 / IPv6 client), optional source CIDRs |
 | Operator | B-O1 … B-O19 (B-O18 behind `FEATURE_TRIAL_CAP_OVERRIDE`; B-O19 answers `text/csv`) | `/api/v1/operator/…` | `platform_operator` (`BIL-AUTH-2`); `403` until `OPERATOR_PATH_LIVE=true` (`BIL-AUTH-6`); B-O17 also `pci_owner_reviewer`, not the submitter (`BIL-PROV-4`) |
 | Docs, probes | — | `/openapi.json`, `/docs/swagger/index.html`, `/asyncapi` (HTML page), `/asyncapi.yaml` (raw), `/healthz`, `/readyz` | `/metrics` is on `METRICS_PORT` only. `/healthz` fails only when the platform-audit runner is not alive |
@@ -22,6 +23,10 @@ Summary only. The contracts are LLD §5 (API), §7 (events) and §18 (integratio
 - `Idempotency-Key` is required where §5 says. Replays carry `Idempotent-Replayed: true`.
 - Unknown JSON fields are rejected on tenant and operator routes and tolerated on B-I1.
 - `record_version` is required on client mutations of a versioned row.
+
+### B-I2 (billing contact for Notification) in brief
+
+LLD §5.4.2a. Called once per `TenantPaymentPastDue` / `TenantSubscriptionCancelled`, cached 300 s by Notification. `200 {name, email}` (name may be null); `404 BILLING_CONTACT_NOT_FOUND` when no email is set, nulled by `pii-minimisation`, or no account (Notification then emails the owner only); `403 INSUFFICIENT_ROLE` for any other principal or `commercial-system`. The address is never logged; no event.
 
 ### B-I1 (direct paid signup) in brief
 
