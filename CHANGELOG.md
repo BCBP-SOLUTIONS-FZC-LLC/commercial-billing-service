@@ -6,6 +6,13 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Added (2026-12-05 — Notification hand-off C-COM-2: billing-contact read, B-I2)
+
+- **B-I2 `GET /api/v1/internal/tenants/:id/billing-contact`** returns `{name, email}` to Notification, which reads the contact at routing time because events carry no personal data (HLD §9.4). Mesh-only: `requireNotificationCaller` admits the principal in `NOTIFICATION_CALLER_PRINCIPAL` (`cluster.local/ns/tender-app/sa/notification-router`); any other caller, including the BFF, gets `403`. `404 BILLING_CONTACT_NOT_FOUND` (new code) when the account has no contact email (never set, or nulled by `pii-minimisation`) or no account exists; Notification then emails the owner only. The address is never logged. Not behind a feature flag.
+- **Helm:** the AuthorizationPolicy admits the principal on `GET /api/v1/internal/tenants/*/billing-contact` only (the CD-19 pattern); the NetworkPolicy admits Notification's pods (`networkPolicy.notificationNamespace` / `notificationPodLabels`). **The pod label `app.kubernetes.io/name: notification-router` is an assumption** (the hand-off names only the namespace and ServiceAccount); Notification must confirm it.
+- Route count 47 → 48; OpenAPI regenerated.
+- **Open (Notification questions):** the contact's locale is not stored (Notification uses the tenant's default); whether the contact also gets the day-30 suspension email, whether `TenantSubscriptionCancelled.reason` may be shown, and whether `invoice_ref` has a customer-facing URL are Commercial decisions not made here.
+
 ### Added (2026-12-04 — LLD rev 0.85: subscription unit tests and local seed script)
 
 - **`internal/adapters/http/subscription_test.go`** (718 lines): unit tests for the six subscription HTTP endpoints — B-P1 `GET /subscription`, B-P4 `POST /subscription/checkout`, B-P12 `POST /subscription/cancel`, B-P13 `POST /subscription/resume`, B-P14 `POST /subscription/reactivate`, B-P22 `GET /subscription/history`. Uses a `subscriptionStub` service double against the production router; perspectives: happy paths, auth guards, input validation, service errors, infrastructure failures and boundary values.

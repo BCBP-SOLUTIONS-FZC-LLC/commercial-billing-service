@@ -89,3 +89,16 @@ func TestCallerPermissions(t *testing.T) {
 		t.Fatalf("expected no permissions for empty caller, got %v", empty)
 	}
 }
+
+func TestRequireNotificationCaller(t *testing.T) {
+	allowed := "cluster.local/ns/tender-app/sa/notification-router"
+	if err := RequireNotificationCaller(Caller{Principal: allowed}, allowed); err != nil {
+		t.Fatalf("matching principal: %v", err)
+	}
+	if err := RequireNotificationCaller(Caller{Principal: "cluster.local/ns/bff/sa/bff-signup"}, allowed); err == nil {
+		t.Fatal("wrong principal not rejected")
+	}
+	if err := RequireNotificationCaller(Caller{Principal: allowed}, ""); err == nil {
+		t.Fatal("empty allowed not rejected")
+	}
+}

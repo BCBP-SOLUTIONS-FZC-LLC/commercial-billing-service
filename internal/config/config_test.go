@@ -49,6 +49,7 @@ func TestDefaultsMatchLLD(t *testing.T) {
 		want any
 	}{
 		{"AppName", c.AppName, "commercial-billing"},
+		{"NotificationCallerPrincipal", c.NotificationCallerPrincipal, "cluster.local/ns/tender-app/sa/notification-router"},
 		{"AppEnv", c.AppEnv, "dev"},
 		{"AppPort", c.AppPort, 8080},
 		{"MetricsPort", c.MetricsPort, 9090},
@@ -192,5 +193,12 @@ func TestProdRequiresRolePasswords(t *testing.T) {
 		if _, problems := LoadFrom(envMap(env)); !hasProblem(problems, key) {
 			t.Errorf("%s missing in prod not refused", key)
 		}
+	}
+}
+
+func TestNotificationCallerPrincipalOverride(t *testing.T) {
+	c, ps := LoadFrom(envMap(map[string]string{"NOTIFICATION_CALLER_PRINCIPAL": "cluster.local/ns/x/sa/y"}))
+	if len(ps) != 0 || c.NotificationCallerPrincipal != "cluster.local/ns/x/sa/y" {
+		t.Fatalf("override not applied: %q %v", c.NotificationCallerPrincipal, ps)
 	}
 }

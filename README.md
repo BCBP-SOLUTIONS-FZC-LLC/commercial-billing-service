@@ -70,7 +70,7 @@ The hexagonal layout enforces this structurally: `internal/app` depends only on 
 
 ## API overview
 
-**47 endpoint IDs** across four route prefixes. 46 of them are in the route table (41 paths and 46 operations in the OpenAPI document); B-W1 is registered by the webhook adapter.
+**48 endpoint IDs** across four route prefixes. 47 of them are in the route table (42 paths and 47 operations in the OpenAPI document); B-W1 is registered by the webhook adapter.
 
 | Group | Prefix | IDs |
 |---|---|---|
@@ -98,7 +98,7 @@ The hexagonal layout enforces this structurally: `internal/app` depends only on 
 - **Tenant group:** adds `gincommon.ProtectedMiddlewares` (RequireAuth → ContextMiddleware) → reject `commercial-system` → 64 KiB body limit → JSON content type → `x-tenant-id` must equal `:id` → per-route permission → idempotency.
 - **Operator group:** adds the operator gate (`platform_operator`, `403` until `OPERATOR_PATH_LIVE`).
 
-The service trusts gateway-injected headers (`x-user-id`, `x-tenant-id`, `x-tenant-roles`) and, for B-I1, the mesh client certificate. It parses no JWT.
+The service trusts gateway-injected headers (`x-user-id`, `x-tenant-id`, `x-tenant-roles`) and, for the internal routes (B-I1, B-I2), the mesh client certificate. It parses no JWT.
 
 **Permissions:**
 
@@ -146,14 +146,15 @@ The service trusts gateway-injected headers (`x-user-id`, `x-tenant-id`, `x-tena
 | B-P25 | `GET /billing-contact` | — | billing.view | Billing contact, company, country, tax id |
 | B-P26 | `PUT /billing-contact` | optional | payment_method.manage | Update the billing contact |
 
-### Internal route (1) — mesh mTLS, Signup BFF only
+### Internal routes (2) — mesh mTLS only
 
 | # | Method & path | Purpose |
 |---|---|---|
 | B-I1 | `POST /api/v1/internal/subscriptions/authorize-and-charge` | Direct paid signup: create account and subscription, charge (§5.4.2, §8.3) |
+| B-I2 | `GET /api/v1/internal/tenants/:id/billing-contact` | Billing contact `{name, email}` for Notification's routing; `404 BILLING_CONTACT_NOT_FOUND` when no contact email is set (C-COM-2; §5.4.2) |
 
 **Identity:**
-- The caller is the SPIFFE principal from `X-Forwarded-Client-Cert`, which the Istio sidecar sets. It must equal `BFF_CALLER_PRINCIPAL` (`cluster.local/ns/bff/sa/bff-signup`, `BIL-AUTH-3`).
+- The caller is the SPIFFE principal from `X-Forwarded-Client-Cert`, which the Istio sidecar sets. B-I1 requires `BFF_CALLER_PRINCIPAL` (`cluster.local/ns/bff/sa/bff-signup`, `BIL-AUTH-3`); B-I2 requires `NOTIFICATION_CALLER_PRINCIPAL` (`cluster.local/ns/tender-app/sa/notification-router`, `BIL-AUTH-8`). Neither admits the other's caller, and `commercial-system` is refused on both (`BIL-AUTH-4`).
 - `Idempotency-Key` must be `charge:<tenant_id>`, and body `tenant_id` must equal `x-tenant-id`.
 
 **Responses:**
@@ -376,6 +377,7 @@ Binaries are built into `bin/` (`make build`); never commit one. `.gitignore` al
 |---|---|
 | Tenant UI | Go through the gateway, which injects `x-user-id`, `x-tenant-id` and `x-tenant-roles` |
 | Signup BFF (B-I1) | Run as `bff/bff-signup` on the mesh with sidecar injection, so XFCC carries its certificate. NetworkPolicy admits only that pod |
+| Notification router (B-I2) | Run as `tender-app/notification-router` on the mesh with sidecar injection. NetworkPolicy admits the pods in `networkPolicy.notificationNamespace` matching `notificationPodLabels` (label assumed, to be confirmed); the AuthorizationPolicy admits `GET` on `/api/v1/internal/tenants/*/billing-contact` only |
 | Operator tooling | Go through the operator gateway (platform realm, `platform_operator`) — open only once OP-G2 / OP-G3 are live |
 
 Billing's own outbound identity is `commercial-system` (CD-19). It is rejected inbound on every route (`BIL-AUTH-4`).
@@ -770,6 +772,7 @@ Publishing the same `TenantConverted` again (same envelope `id`) does nothing: `
 | | `ENTITLEMENTS_BASE_URL` / `ENTITLEMENTS_TIMEOUT_MS` | — / `1000` | Eligibility GET |
 | | `TENANT_APP_BASE_URL` | — | Return URLs for hosted provider pages |
 | Identity | `BFF_CALLER_PRINCIPAL` | `cluster.local/ns/bff/sa/bff-signup` | B-I1 caller |
+| Identity | `NOTIFICATION_CALLER_PRINCIPAL` | `cluster.local/ns/tender-app/sa/notification-router` | B-I2 caller (Notification router) |
 | | `COMMERCIAL_SYSTEM_PRINCIPAL` | `00000000-0000-0000-0000-0000000000c1` | Billing's outbound identity |
 | Money and timers | `DEFAULT_CURRENCY` | `USD` | |
 | | `MIN_CHARGE_MINOR` / `PRORATION_BELOW_MINIMUM` | `200` / `free_until_renewal` | `BIL-SEAT-5` |
@@ -897,9 +900,9 @@ The image is a two-stage `Dockerfile`: a `golang:1.27.4-alpine` builder, then `g
   - pods labelled `app.kubernetes.io/component` `server` / `cronjob` / `migrate`; the Service, PDB, ServiceMonitor, NetworkPolicy and AuthorizationPolicy of the server select `component=server` only;
   - secrets split per workload (server, jobs, migrate: each gets only the keys its binary reads); `automountServiceAccountToken: false`.
 - **Mesh and network:**
-  - Istio native sidecars for the server and the CronJobs (Istio ≥ 1.24); the migrate Job runs without a sidecar. The sidecar's inbound listener appends the verified client certificate to `X-Forwarded-Client-Cert` (`APPEND_FORWARD`, the sidecar default; `forwardClientCertDetails` in ProxyConfig applies to gateways only), and B-I1 reads its caller from the last element. `PeerAuthentication` `STRICT` on Billing's workloads keeps plaintext callers from writing that element themselves;
+  - Istio native sidecars for the server and the CronJobs (Istio ≥ 1.24); the migrate Job runs without a sidecar. The sidecar's inbound listener appends the verified client certificate to `X-Forwarded-Client-Cert` (`APPEND_FORWARD`, the sidecar default; `forwardClientCertDetails` in ProxyConfig applies to gateways only), and B-I1 and B-I2 read their caller from the last element. `PeerAuthentication` `STRICT` on Billing's workloads keeps plaintext callers from writing that element themselves;
   - `metrics.scrapeMode`: `plaintext` (default, Prometheus outside the mesh: the metrics port is `PERMISSIVE`, serves only `/metrics`, and is admitted from `metrics.monitoringCIDRs` or by the NetworkPolicy alone) or `mesh` (`STRICT` everywhere, admitted by namespace);
-  - NetworkPolicies per workload: server (B-I1 from `bff/bff-signup` only, Entitlements egress on the eligibility `GET` only, `/metrics` from the monitoring namespace, HTTPS to public addresses plus `networkPolicy.awsEndpointCIDRs` for VPC interface endpoints and an optional `networkPolicy.egressGateway`), CronJobs (DNS, istiod, Postgres, Core and RP, 443, Pushgateway, OTel) and migrate (DNS and 5432); AuthorizationPolicy on the server.
+  - NetworkPolicies per workload: server (B-I1 from `bff/bff-signup` only, B-I2 from `tender-app/notification-router` only, Entitlements egress on the eligibility `GET` only, `/metrics` from the monitoring namespace, HTTPS to public addresses plus `networkPolicy.awsEndpointCIDRs` for VPC interface endpoints and an optional `networkPolicy.egressGateway`), CronJobs (DNS, istiod, Postgres, Core and RP, 443, Pushgateway, OTel) and migrate (DNS and 5432); AuthorizationPolicy on the server.
 - **Gateway:** tenant and operator `HTTPRoute`s plus gateway policies; tenant routes 20 rps per tenant; B-W1 50 rps per client IP (one bucket per IPv4 and per IPv6 client; the gateway's `numTrustedHops` must let it see the real client), with an optional source-CIDR allow-list (`gateway.webhook.allowedSourceCIDRs`, Stripe's published webhook IPs).
 - **Render-time guards:** every environment needs `metrics.scrapeMode` `plaintext` or `mesh`. For staging and prod the chart refuses to render with `PeerAuthentication`, `AuthorizationPolicy` or `NetworkPolicy` disabled, the placeholder account `000000000000`, a missing IRSA role ARN, empty SNS topic or tenant queue values (and the usage queue when its consumer is on), or empty `networkPolicy.postgresCIDRs`. `release.yml` passes these values for the production deploy only, from the `production` environment's `BILLING_*` variables; a staging deploy must supply them itself.
 - **Monitoring and secrets:** `ServiceMonitor`, `PrometheusRule`, dashboard ConfigMap, one `ExternalSecret` per workload (keys from `secretKeys.server` / `jobs` / `migrate`).
@@ -1030,6 +1033,7 @@ Tenant reads (B-P1, histories, invoices from Postgres) need no other service, ex
 |---|---|---|
 | Tenant admin UI (through the gateway) | B-P1…B-P26 | Billing page, checkout, plan and seat changes, add-ons, invoices, contact |
 | Signup BFF | B-I1 | Direct paid signup |
+| Notification (router) | B-I2 | Billing contact `{name, email}` for payment-failure and cancellation emails; cached 300 s by Notification |
 | Stripe | B-W1 | Provider callbacks |
 | Platform operators (operator gateway) | B-O1…B-O19 | Corrections, refunds, reconciliation, price book, certification, suspension decisions, trial add-on caps, monthly trial add-on report (B-O19) |
 

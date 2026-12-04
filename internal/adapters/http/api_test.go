@@ -19,12 +19,13 @@ import (
 )
 
 const (
-	tenantA  = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-	tenantB  = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
-	someID   = "0193a7c2-5d1e-7b40-8f2a-1c9e3b7d6a01"
-	userID   = "4b1e8a52-1111-4222-8333-944455556666"
-	bffXFCC  = `By=spiffe://cluster.local/ns/billing/sa/commercial-billing;Hash=abc;URI=spiffe://cluster.local/ns/bff/sa/bff-signup`
-	reason10 = "A sufficiently long operator reason"
+	tenantA               = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+	tenantB               = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+	someID                = "0193a7c2-5d1e-7b40-8f2a-1c9e3b7d6a01"
+	userID                = "4b1e8a52-1111-4222-8333-944455556666"
+	notificationPrincipal = "cluster.local/ns/tender-app/sa/notification-router"
+	bffXFCC               = `By=spiffe://cluster.local/ns/billing/sa/commercial-billing;Hash=abc;URI=spiffe://cluster.local/ns/bff/sa/bff-signup`
+	reason10              = "A sufficiently long operator reason"
 )
 
 // ── fakes ───────────────────────────────────────────────────────────────
@@ -113,6 +114,13 @@ func (r *recorder) StartCheckout(context.Context, app.Caller, string, app.Checko
 	return app.CheckoutResult{CheckoutSessionID: someID, CheckoutURL: "https://checkout.example/cs_1", BillingSubscriptionID: someID}, nil
 }
 
+func (r *recorder) NotificationContact(_ context.Context, _ app.Caller, tenant string) (app.NotificationContact, error) {
+	if tenant != tenantA {
+		return app.NotificationContact{}, domain.NewError(domain.ErrBillingContactNotFound, "none")
+	}
+	return app.NotificationContact{Email: "owner@example.com"}, nil
+}
+
 func (r *recorder) AuthorizeAndCharge(context.Context, app.Caller, app.AuthorizeChargeRequest) (app.ChargeResult, error) {
 	return r.charge()
 }
@@ -125,7 +133,8 @@ func newAPI(t *testing.T, live bool) (*Router, *recorder, *memIdem) {
 	idem := newMemIdem()
 	api := &APIConfig{Tenant: rec, Internal: rec, Operator: rec,
 		Idem:             &Idempotency{Repo: idem, Tx: passTx{}, TTL: 72 * time.Hour, Lock: 30 * time.Second},
-		OperatorPathLive: live, BFFCallerPrincipal: "cluster.local/ns/bff/sa/bff-signup"}
+		OperatorPathLive: live, BFFCallerPrincipal: "cluster.local/ns/bff/sa/bff-signup",
+		NotificationCallerPrincipal: notificationPrincipal}
 	return NewRouter(RouterConfig{GinConfig: testGin(), Routes: []func(gin.IRouter){api.Register}}), rec, idem
 }
 
@@ -210,7 +219,7 @@ func call(r *Router, rt Route, headers map[string]string, withKey bool) *httptes
 // Every endpoint of §5.3 exists exactly once with its method and path.
 func TestCatalogue(t *testing.T) {
 	routes := Routes()
-	if len(routes) != 46 { // + B-W1 in the webhook adapter = 47
+	if len(routes) != 47 { // + B-W1 in the webhook adapter = 48
 		t.Fatalf("%d routes", len(routes))
 	}
 	seen := map[string]bool{}
@@ -614,5 +623,51 @@ func TestDisabledRoutes(t *testing.T) {
 	}
 	if w := do(r, req{"GET", "/api/v1/tenants/" + tenantA + "/token-packs", "", identity(tenantA, "tenant_owner")}); w.Code != 404 {
 		t.Errorf("B-P19: %d", w.Code)
+	}
+}
+
+// B-I2: Notification's router principal only; 404 when no contact is set.
+func TestB_I2(t *testing.T) {
+	r, _, _ := newAPI(t, true)
+	path := "/api/v1/internal/tenants/" + tenantA + "/billing-contact"
+	xfcc := func(p string) map[string]string {
+		return map[string]string{headerXFCC: "By=spiffe://cluster.local/ns/billing/sa/commercial-billing;URI=spiffe://" + p}
+	}
+	for name, h := range map[string]map[string]string{
+		"no principal": {}, "bff": xfcc("cluster.local/ns/bff/sa/bff-signup"), "gateway": xfcc("cluster.local/ns/gateway/sa/envoy-gateway"),
+	} {
+		if w := do(r, req{"GET", path, "", h}); w.Code != 403 {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+	w := do(r, req{"GET", path, "", xfcc(notificationPrincipal)})
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"email":"owner@example.com"`) {
+		t.Errorf("notification: %d %s", w.Code, w.Body.String())
+	}
+	other := "/api/v1/internal/tenants/3fa85f64-5717-4562-b3fc-2c963f66afb7/billing-contact"
+	if w := do(r, req{"GET", other, "", xfcc(notificationPrincipal)}); w.Code != 404 || errorCode(w) != "BILLING_CONTACT_NOT_FOUND" {
+		t.Errorf("no contact: %d %s", w.Code, errorCode(w))
+	}
+	// The BFF's principal is not admitted to B-I2, nor Notification to B-I1.
+	h := xfcc(notificationPrincipal)
+	h[headerIdempotencyKey] = "charge:" + tenantA
+	if w := do(r, req{"POST", "/api/v1/internal/subscriptions/authorize-and-charge", `{}`, h}); w.Code != 403 {
+		t.Errorf("notification on B-I1: %d", w.Code)
+	}
+}
+
+// BIL-AUTH-4 on B-I2: commercial-system is refused even behind Notification's
+// principal, and an unconfigured principal admits no one.
+func TestB_I2_SystemCallerAndUnsetPrincipal(t *testing.T) {
+	r, _, _ := newAPI(t, true)
+	path := "/api/v1/internal/tenants/" + tenantA + "/billing-contact"
+	h := map[string]string{headerXFCC: "URI=spiffe://" + notificationPrincipal, "x-user-id": domain.CommercialSystemPrincipal}
+	if w := do(r, req{"GET", path, "", h}); w.Code != 403 || errorCode(w) != "INSUFFICIENT_ROLE" {
+		t.Errorf("system caller behind the principal: %d %s", w.Code, errorCode(w))
+	}
+	api := &APIConfig{Tenant: &recorder{}, Internal: &recorder{}, Operator: &recorder{}}
+	r2 := NewRouter(RouterConfig{GinConfig: testGin(), Routes: []func(gin.IRouter){api.Register}})
+	if w := do(r2, req{"GET", path, "", map[string]string{headerXFCC: "URI=spiffe://" + notificationPrincipal}}); w.Code != 403 {
+		t.Errorf("empty configured principal admitted the caller: %d", w.Code)
 	}
 }

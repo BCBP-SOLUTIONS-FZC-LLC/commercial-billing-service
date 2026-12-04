@@ -76,6 +76,7 @@ const (
 	ErrPurchaseNotFound             ErrorCode = "PURCHASE_NOT_FOUND"
 	ErrInvoiceNotFound              ErrorCode = "INVOICE_NOT_FOUND"
 	ErrSagaNotFound                 ErrorCode = "SAGA_NOT_FOUND"
+	ErrBillingContactNotFound       ErrorCode = "BILLING_CONTACT_NOT_FOUND"
 	ErrScheduleNotFound             ErrorCode = "SCHEDULE_NOT_FOUND"
 	ErrPlanChangeNotFound           ErrorCode = "PLAN_CHANGE_NOT_FOUND"
 	ErrRunNotFound                  ErrorCode = "RUN_NOT_FOUND"
@@ -144,7 +145,7 @@ var errorStatus = map[ErrorCode]int{
 	ErrValidation: 400, ErrTenantMismatch: 400, ErrInvalidSignature: 400,
 	ErrPaymentDeclined: 402, ErrPaymentActionRequired: 402,
 	ErrInsufficientPermission: 403, ErrInsufficientRole: 403,
-	ErrSubscriptionNotFound: 404, ErrPurchaseNotFound: 404, ErrInvoiceNotFound: 404, ErrSagaNotFound: 404,
+	ErrSubscriptionNotFound: 404, ErrPurchaseNotFound: 404, ErrInvoiceNotFound: 404, ErrSagaNotFound: 404, ErrBillingContactNotFound: 404,
 	ErrScheduleNotFound: 404, ErrPlanChangeNotFound: 404, ErrRunNotFound: 404, ErrLedgerEventNotFound: 404,
 	ErrCertificationNotFound: 404, ErrReportNotFound: 404,
 	ErrSubscriptionAlreadyExists: 409, ErrSubscriptionRequired: 409, ErrSubscriptionNotActive: 409,

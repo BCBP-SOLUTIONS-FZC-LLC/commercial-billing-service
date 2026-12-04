@@ -83,6 +83,15 @@ func RequireBFFCaller(c Caller, allowed string) error {
 	return nil
 }
 
+// RequireNotificationCaller is B-I2's check: only Notification's router
+// mTLS principal.
+func RequireNotificationCaller(c Caller, allowed string) error {
+	if allowed == "" || c.Principal != allowed {
+		return domain.NewError(domain.ErrInsufficientRole, "caller principal is not allowed on this route")
+	}
+	return nil
+}
+
 // CallerPermissions lists the permissions the caller holds, in the order
 // of domain.AllPermissions (SubscriptionView.caller_permissions).
 func CallerPermissions(c Caller) []string {

@@ -24,6 +24,15 @@ spec:
         - operation:
             methods: [POST]
             paths: [/api/v1/internal/subscriptions/authorize-and-charge]
+    # B-I2: Notification's router reads the billing contact, by exact path
+    # shape (tenant id in the middle), GET only.
+    - from:
+        - source:
+            principals: [{{ .Values.istio.notificationPrincipal | quote }}]
+      to:
+        - operation:
+            methods: [GET]
+            paths: ["/api/v1/internal/tenants/*/billing-contact"]
     - from:
         - source:
             principals: [{{ .Values.istio.gatewayPrincipal | quote }}]
