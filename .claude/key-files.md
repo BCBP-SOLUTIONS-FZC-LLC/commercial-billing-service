@@ -90,3 +90,5 @@ Per-file notes on wiring decisions and where invariants are enforced. When a not
 - `helm/` (tag `helm`): chart contract.
 
 The Test Clock rehearsal is `scripts/testclock/` (`make testclock`), not a Go suite.
+
+`scripts/seed-master.sh` populates fixed-UUID tenants for manual testing of the subscription endpoints against the local stack; idempotent (`ON CONFLICT DO NOTHING`). Requires `make docker-up && make migrate && make run`. Not part of any automated suite.
