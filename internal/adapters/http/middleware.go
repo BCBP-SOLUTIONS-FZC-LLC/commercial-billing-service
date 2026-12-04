@@ -91,6 +91,19 @@ func requireBFFCaller(allowed string) gin.HandlerFunc {
 	}
 }
 
+// requireNotificationCaller admits B-I2's one caller, Notification's router,
+// by the same XFCC principal rule as requireBFFCaller.
+func requireNotificationCaller(allowed string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Set(ctxPrincipal, principalFromXFCC(c.GetHeader(headerXFCC)))
+		if err := app.RequireNotificationCaller(caller(c), allowed); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.Next()
+	}
+}
+
 // principalFromXFCC extracts "cluster.local/ns/<ns>/sa/<sa>" from the last
 // XFCC element's URI=spiffe://… pair.
 func principalFromXFCC(h string) string {

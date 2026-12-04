@@ -539,3 +539,35 @@ func TestUpdateBillingContact_StripeProvider_UpdateCustomerFails(t *testing.T) {
 		t.Fatal("expected error from provider UpdateCustomer failure")
 	}
 }
+
+// B-I2: NotificationContact
+
+func TestNotificationContact(t *testing.T) {
+	name, email, empty := "Alice Smith", "alice@example.com", ""
+	cases := []struct {
+		name string
+		acct *domain.BillingAccount
+		want domain.ErrorCode
+	}{
+		{"contact set", &domain.BillingAccount{TenantID: tenantA, BillingContactName: &name, BillingContactEmail: &email}, ""},
+		{"email only", &domain.BillingAccount{TenantID: tenantA, BillingContactEmail: &email}, ""},
+		{"no email", &domain.BillingAccount{TenantID: tenantA, BillingContactName: &name}, domain.ErrBillingContactNotFound},
+		{"empty email", &domain.BillingAccount{TenantID: tenantA, BillingContactEmail: &empty}, domain.ErrBillingContactNotFound},
+		{"no account", nil, domain.ErrBillingContactNotFound},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			svc := buildService(func(s *Service) { s.Accounts = &stubAccounts{acct: c.acct} })
+			got, err := svc.NotificationContact(context.Background(), Caller{}, tenantA)
+			if c.want != "" {
+				if !domain.HasCode(err, c.want) {
+					t.Fatalf("err = %v, want %s", err, c.want)
+				}
+				return
+			}
+			if err != nil || got.Email != email {
+				t.Fatalf("got %+v, %v", got, err)
+			}
+		})
+	}
+}

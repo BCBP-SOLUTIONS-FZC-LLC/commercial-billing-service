@@ -327,9 +327,24 @@ func TestNetworkPolicy(t *testing.T) {
 		t.Fatal("NetworkPolicy missing")
 	}
 	text := fmt.Sprint(np)
-	for _, s := range []string{"commercial-entitlements", "iam-org-membership", "iam-realm-provisioner", "iam-audit-log", "bff-signup", "monitoring", "observability"} {
+	for _, s := range []string{"commercial-entitlements", "iam-org-membership", "iam-realm-provisioner", "iam-audit-log", "bff-signup", "notification-router", "tender-app", "monitoring", "observability"} {
 		if !strings.Contains(text, s) {
 			t.Errorf("NetworkPolicy lacks %s", s)
+		}
+	}
+}
+
+// B-I2: Notification's router is admitted by principal, GET, and the exact
+// path shape only.
+func TestAuthorizationPolicyAdmitsNotificationOnBI2(t *testing.T) {
+	ap := find(render(t, "values-prod.yaml"), "AuthorizationPolicy", "commercial-billing")
+	if ap == nil {
+		t.Fatal("AuthorizationPolicy missing")
+	}
+	text := fmt.Sprint(get(ap, "spec", "rules"))
+	for _, s := range []string{"cluster.local/ns/tender-app/sa/notification-router", "/api/v1/internal/tenants/*/billing-contact"} {
+		if !strings.Contains(text, s) {
+			t.Errorf("AuthorizationPolicy lacks %s", s)
 		}
 	}
 }

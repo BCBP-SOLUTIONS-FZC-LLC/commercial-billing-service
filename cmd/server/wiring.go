@@ -146,7 +146,8 @@ func apiRoutes(cfg config.Config, ginCfg gincommon.Config, appPool *pgcommon.Poo
 		Idem: &httpadapter.Idempotency{Repo: pgadapter.NewIdempotencyRepository(appPool), Tx: pgadapter.NewTxRunner(appPool),
 			TTL: cfg.IdempotencyTTL, Lock: idempotencyLock},
 		OperatorPathLive: cfg.OperatorPathLive, DevLike: config.IsDevLike(cfg.AppEnv), BFFCallerPrincipal: cfg.BFFCallerPrincipal,
-		Disabled: disabledRoutes(cfg), OnOperatorAction: m.OperatorAction,
+		NotificationCallerPrincipal: cfg.NotificationCallerPrincipal,
+		Disabled:                    disabledRoutes(cfg), OnOperatorAction: m.OperatorAction,
 	}
 	return api.Register
 }

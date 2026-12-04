@@ -459,6 +459,16 @@ type InternalAPI interface {
 	// DomainError carrying action, billing_subscription_id and expires_at,
 	// and with KeepInFlight so the BFF's retry is processed (§5.4.2 step 5).
 	AuthorizeAndCharge(ctx context.Context, c Caller, r AuthorizeChargeRequest) (ChargeResult, error)
+	// NotificationContact is B-I2: the tenant's billing contact for
+	// Notification's routing. BILLING_CONTACT_NOT_FOUND (404) when no contact
+	// email is set.
+	NotificationContact(ctx context.Context, c Caller, tenantID string) (NotificationContact, error)
+}
+
+// NotificationContact is B-I2's 200: the billing contact, name and email only.
+type NotificationContact struct {
+	Name  *string `json:"name"`
+	Email string  `json:"email"`
 }
 
 // ── Operator routes (§5.4.4) ───────────────────────────────────────────────

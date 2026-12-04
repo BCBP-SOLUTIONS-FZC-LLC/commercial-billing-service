@@ -70,7 +70,7 @@ The hexagonal layout enforces this structurally: `internal/app` depends only on 
 
 ## API overview
 
-**47 endpoint IDs** across four route prefixes. 46 of them are in the route table (41 paths and 46 operations in the OpenAPI document); B-W1 is registered by the webhook adapter.
+**48 endpoint IDs** across four route prefixes. 47 of them are in the route table (42 paths and 47 operations in the OpenAPI document); B-W1 is registered by the webhook adapter.
 
 | Group | Prefix | IDs |
 |---|---|---|
@@ -151,6 +151,7 @@ The service trusts gateway-injected headers (`x-user-id`, `x-tenant-id`, `x-tena
 | # | Method & path | Purpose |
 |---|---|---|
 | B-I1 | `POST /api/v1/internal/subscriptions/authorize-and-charge` | Direct paid signup: create account and subscription, charge (§5.4.2, §8.3) |
+| B-I2 | `GET /api/v1/internal/tenants/:id/billing-contact` | Billing contact `{name, email}` for Notification's routing; `404 BILLING_CONTACT_NOT_FOUND` when no contact email is set (C-COM-2; §5.4.2) |
 
 **Identity:**
 - The caller is the SPIFFE principal from `X-Forwarded-Client-Cert`, which the Istio sidecar sets. It must equal `BFF_CALLER_PRINCIPAL` (`cluster.local/ns/bff/sa/bff-signup`, `BIL-AUTH-3`).
@@ -770,6 +771,7 @@ Publishing the same `TenantConverted` again (same envelope `id`) does nothing: `
 | | `ENTITLEMENTS_BASE_URL` / `ENTITLEMENTS_TIMEOUT_MS` | — / `1000` | Eligibility GET |
 | | `TENANT_APP_BASE_URL` | — | Return URLs for hosted provider pages |
 | Identity | `BFF_CALLER_PRINCIPAL` | `cluster.local/ns/bff/sa/bff-signup` | B-I1 caller |
+| Identity | `NOTIFICATION_CALLER_PRINCIPAL` | `cluster.local/ns/tender-app/sa/notification-router` | B-I2 caller (Notification router) |
 | | `COMMERCIAL_SYSTEM_PRINCIPAL` | `00000000-0000-0000-0000-0000000000c1` | Billing's outbound identity |
 | Money and timers | `DEFAULT_CURRENCY` | `USD` | |
 | | `MIN_CHARGE_MINOR` / `PRORATION_BELOW_MINIMUM` | `200` / `free_until_renewal` | `BIL-SEAT-5` |
