@@ -14,25 +14,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"gopkg.in/yaml.v3"
 
-	apispec "github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/api"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 )
-
-// asyncSpecCache holds the parsed AsyncAPI spec after the first successful
-// request. Spec is embedded via api/embed.go (apispec.AsyncAPI).
-var (
-	asyncSpecOnce sync.Once
-	asyncSpecVal  *asyncSpec
-	asyncSpecErr  error
-)
-
-func loadAsyncSpec() (*asyncSpec, error) {
-	asyncSpecOnce.Do(func() {
-		asyncSpecVal, asyncSpecErr = readAsyncSpec(apispec.AsyncAPI)
-	})
-	return asyncSpecVal, asyncSpecErr
-}
 
 func readAsyncSpec(raw []byte) (*asyncSpec, error) {
 	var s asyncSpec
@@ -149,17 +133,27 @@ type asyncProp struct {
 
 // ── Handler ───────────────────────────────────────────────────────────────────
 
-// AsyncAPIPageHandler serves the BCBP-branded AsyncAPI HTML page at /asyncapi.
-func AsyncAPIPageHandler(c *gin.Context) {
-	spec, err := loadAsyncSpec()
-	if err != nil {
-		gincommon.AbortWithProblem(c, problem.NewInternalError(err))
-		return
+// AsyncAPIPageHandler serves the BCBP-branded AsyncAPI HTML page at /asyncapi,
+// rendered from the document bytes the router passes in (the embedded
+// api/asyncapi.yaml; the http adapter does not import the api package). The
+// document is parsed once, on the first request.
+func AsyncAPIPageHandler(raw []byte) gin.HandlerFunc {
+	var (
+		once sync.Once
+		spec *asyncSpec
+		perr error
+	)
+	return func(c *gin.Context) {
+		once.Do(func() { spec, perr = readAsyncSpec(raw) })
+		if perr != nil {
+			gincommon.AbortWithProblem(c, problem.NewInternalError(perr))
+			return
+		}
+		var buf bytes.Buffer
+		renderAsyncPage(&buf, spec, os.Getenv("APP_ENV"))
+		c.Header("Content-Type", "text/html; charset=utf-8")
+		c.String(http.StatusOK, buf.String())
 	}
-	var buf bytes.Buffer
-	renderAsyncPage(&buf, spec, os.Getenv("APP_ENV"))
-	c.Header("Content-Type", "text/html; charset=utf-8")
-	c.String(http.StatusOK, buf.String())
 }
 
 // AsyncAPIYAMLHandler serves the raw AsyncAPI YAML at /asyncapi.yaml.
@@ -175,14 +169,11 @@ func renderAsyncPage(w *bytes.Buffer, s *asyncSpec, env string) {
 	w.WriteString("<!DOCTYPE html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>")
 	w.WriteString(html.EscapeString(s.Info.Title))
 	w.WriteString(` — AsyncAPI</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#000;--surface:#0d0d0d;--border:rgba(132,38,176,.25);--accent:#bd0283;--green:#22c55e;--yellow:#f59e0b;--red:#ec4b3c;--text:#fff;--muted:#9ca3af;--code:#e879f9}
 html{scroll-behavior:smooth}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:"Poppins",sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;min-height:100vh;font-size:14px}
+body{font-family:"Poppins",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;min-height:100vh;font-size:14px}
 a{color:var(--accent);text-decoration:none}
 .header{background:#000;border-bottom:2px solid;border-image:linear-gradient(to right,#8426b0 3%,#bd0283 47%,#ec4b3c 98%) 1;padding:1rem 1.5rem;display:flex;align-items:center;gap:1rem;position:sticky;top:0;z-index:10}
 .header h1{font-size:1.15rem;font-weight:700;background:linear-gradient(to right,#8426b0 3%,#bd0283 47%,#ec4b3c 98%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
@@ -280,19 +271,19 @@ html[data-theme="light"] mark.search-mark{background:rgba(132,38,176,.2)}
 	publishedNames, consumedNames := splitAsyncMessagesByDirection(s.Comps.Messages)
 	w.WriteString(`<div class="sidebar-group"><div class="sidebar-label">Published Messages</div>`)
 	for _, name := range publishedNames {
-		fmt.Fprintf(w, `<a href="#msg-%s">%s</a>`, name, html.EscapeString(name))
+		fmt.Fprintf(w, `<a href="#msg-%s">%s</a>`, html.EscapeString(name), html.EscapeString(name))
 	}
 	w.WriteString(`</div>`)
 	if len(consumedNames) > 0 {
 		w.WriteString(`<div class="sidebar-group"><div class="sidebar-label">Consumed Messages</div>`)
 		for _, name := range consumedNames {
-			fmt.Fprintf(w, `<a href="#msg-%s">%s</a>`, name, html.EscapeString(name))
+			fmt.Fprintf(w, `<a href="#msg-%s">%s</a>`, html.EscapeString(name), html.EscapeString(name))
 		}
 		w.WriteString(`</div>`)
 	}
 	w.WriteString(`<div class="sidebar-group"><div class="sidebar-label">Schemas</div>`)
 	for _, name := range asyncSortedKeys(s.Comps.Schemas) {
-		fmt.Fprintf(w, `<a href="#schema-%s">%s</a>`, name, html.EscapeString(name))
+		fmt.Fprintf(w, `<a href="#schema-%s">%s</a>`, html.EscapeString(name), html.EscapeString(name))
 	}
 	w.WriteString(`</div></nav>`)
 
@@ -373,6 +364,10 @@ document.getElementById('search').addEventListener('input',function(e){
     });
     _highlight(val);
   },120);
+});
+document.addEventListener('click',function(e){
+  var td=e.target.closest&&e.target.closest('[data-copy]');
+  if(td){copyText(td.getAttribute('data-copy'));}
 });
 function copyText(text){
   navigator.clipboard.writeText(text).then(function(){
@@ -503,7 +498,7 @@ func renderAsyncMessage(w *bytes.Buffer, name string, msg *asyncMessage, comps *
   <button class="toggle-btn" type="button" tabindex="-1" aria-hidden="true">▸</button>
 </div>
 <div class="card-body" style="display:none">
-`, name, badgeClass, badgeLabel, html.EscapeString(title),
+`, html.EscapeString(name), badgeClass, badgeLabel, html.EscapeString(title),
 		func() string {
 			if eventType != "" {
 				return fmt.Sprintf(`<span class="sns-attr">event_type: %s</span>`, html.EscapeString(eventType))
@@ -526,7 +521,7 @@ func renderAsyncMessage(w *bytes.Buffer, name string, msg *asyncMessage, comps *
 func renderAsyncSchema(w *bytes.Buffer, name string, sc *asyncSchema, comps *asyncComponents) {
 	fmt.Fprintf(w, `<div class="card" id="schema-%s">
 <div class="card-header"><span class="card-title" style="font-family:monospace">%s</span><button class="toggle-btn" type="button" tabindex="-1" aria-hidden="true">▸</button></div>
-<div class="card-body" style="display:none">`, name, html.EscapeString(name))
+<div class="card-body" style="display:none">`, html.EscapeString(name), html.EscapeString(name))
 	renderAsyncPropsTable(w, resolveAsyncSchema(sc, comps), name)
 	w.WriteString(`</div></div>`)
 }
@@ -588,7 +583,7 @@ func renderAsyncPropsTable(w *bytes.Buffer, sc *asyncSchema, schemaID string) {
 			rowID = fmt.Sprintf(` id="field--%s--%s"`, html.EscapeString(schemaID), html.EscapeString(k))
 		}
 		fmt.Fprintf(w, `<tr%s>
-<td onclick="copyText('%s')" title="Click to copy" style="cursor:pointer"><span class="prop-name">%s</span></td>
+<td data-copy="%s" title="Click to copy" style="cursor:pointer"><span class="prop-name">%s</span></td>
 <td>%s</td><td>%s</td>
 <td><span class="prop-desc">%s</span>%s%s</td>
 </tr>`, rowID, html.EscapeString(k), html.EscapeString(k), asyncTypeHTML(&v), req, html.EscapeString(desc), enumHTML, exampleHTML)

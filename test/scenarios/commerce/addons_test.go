@@ -118,7 +118,7 @@ func TestAddonPurchaseOutcomes(t *testing.T) {
 	for _, c := range []struct{ key, secret string }{{"k-add-3ds01", "pi_ae"}, {"k-add-3ds02", "pi_ao"}} {
 		res, err := buy(withKey(owner, c.key))
 		if err != nil || res.Status != "requires_action" || res.ClientAction == nil || res.ClientAction.ClientSecret != c.secret ||
-			row(c.key) != "requires_action/"+c.secret+"/false" {
+			row(c.key) != "requires_action//false" {
 			t.Fatalf("3ds %s %+v %v %s", c.key, res, err, row(c.key))
 		}
 	}

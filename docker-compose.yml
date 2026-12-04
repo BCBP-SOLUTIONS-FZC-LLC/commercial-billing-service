@@ -3,7 +3,7 @@
 #   make docker-up   then   make run
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       # Superuser is separate; scripts/init-db.sql creates the RLS-bound roles.
       POSTGRES_USER: postgres
@@ -16,7 +16,9 @@ services:
     ports:
       - "5634:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # PostgreSQL 18+ images keep the cluster in /var/lib/postgresql/<major>/docker and
+      # declare the volume at /var/lib/postgresql: mounting .../data no longer persists.
+      - postgres_data:/var/lib/postgresql
       - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d billing"]
@@ -25,7 +27,7 @@ services:
       retries: 5
 
   pgbouncer:
-    image: edoburu/pgbouncer:latest
+    image: edoburu/pgbouncer:v1.26.1-p0
     ports:
       - "5633:5432"
     environment:
@@ -53,7 +55,7 @@ services:
     # SNS + SQS + Glue Schema Registry emulator (same image as the IAM
     # services). scripts/init-floci.sh provisions the LLD §7 topology and the
     # billing-events Glue registry from the embedded schemas.
-    image: floci/floci:2.1.0-compat
+    image: floci/floci:2.6.0-compat
     ports:
       - "4667:4566"
     environment:
@@ -277,7 +279,7 @@ services:
   # ── Shared dependencies for real services ────────────────────────────────
   valkey:
     # Redis-compatible cache for org-membership and entitlements
-    image: valkey/valkey:7-alpine
+    image: valkey/valkey:9-alpine
     container_name: billing-dep-valkey
     ports:
       - "6390:6379"
@@ -289,7 +291,7 @@ services:
 
   catalog-stub:
     # Minimal stub for org-membership's catalog dependency
-    image: wiremock/wiremock:3.5.4
+    image: wiremock/wiremock:3.13.2
     container_name: billing-dep-catalog-stub
     command: --port 8080 --verbose
     healthcheck:

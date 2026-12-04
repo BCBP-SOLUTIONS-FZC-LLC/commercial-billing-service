@@ -20,7 +20,7 @@ import (
 // up to date.
 func TestRunMigratesAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
-	pg, err := tcpostgres.Run(ctx, "postgres:17-alpine",
+	pg, err := tcpostgres.Run(ctx, "postgres:19-alpine",
 		tcpostgres.WithDatabase("billing"), tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword("testpassword"),
 		tcpostgres.WithInitScripts("../../scripts/init-db.sql"),
 		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(90*time.Second)))

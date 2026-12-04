@@ -31,7 +31,7 @@ func (nopLog) Error(string, map[string]any) {}
 
 func TestSuiteAgainstStripeMock(t *testing.T) {
 	ctx := context.Background()
-	pg, err := tcpostgres.Run(ctx, "postgres:17-alpine", tcpostgres.WithDatabase("postgres"),
+	pg, err := tcpostgres.Run(ctx, "postgres:19-alpine", tcpostgres.WithDatabase("postgres"),
 		tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword("testpassword"),
 		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(90*time.Second)))
 	if err != nil {

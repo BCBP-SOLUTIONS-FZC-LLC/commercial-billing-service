@@ -113,6 +113,41 @@ type ClientAction struct {
 	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
 }
 
+// storedClientAction is what a purchase or change row keeps in client_action:
+// the action type only. The client_secret is never persisted (BIL-API-4): it
+// travels in the synchronous response of the request that started the
+// payment, and a customer who lost it resumes through B-P23's hosted payment
+// page.
+func storedClientAction(actionType string) []byte {
+	raw, _ := json.Marshal(ClientAction{Type: actionType})
+	return raw
+}
+
+// readClientAction decodes a stored client_action for a read view and drops
+// any client_secret, including one written by an older build (BIL-API-4).
+func readClientAction(raw []byte) *ClientAction {
+	if len(raw) == 0 {
+		return nil
+	}
+	var ca ClientAction
+	if json.Unmarshal(raw, &ca) != nil {
+		return nil
+	}
+	ca.ClientSecret = ""
+	return &ca
+}
+
+// withSecret returns the view with the 3-D Secure client_secret attached,
+// for the synchronous response to the caller that started the payment only.
+func (v PurchaseView) withSecret(secret string) PurchaseView {
+	if secret != "" && v.Status == string(domain.PurchaseRequiresAction) && v.ClientAction != nil && v.ClientAction.Type == "3ds" {
+		ca := *v.ClientAction
+		ca.ClientSecret = secret
+		v.ClientAction = &ca
+	}
+	return v
+}
+
 // PurchaseView is a seat or token add-on purchase.
 type PurchaseView struct {
 	PurchaseID   string        `json:"purchase_id"`

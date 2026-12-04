@@ -85,7 +85,7 @@ help:
 	@echo "  make test-flows        - every §8 flow with its failure branches (Docker)"
 	@echo "  make test-bus          - SNS/SQS/Glue through floci (Docker)"
 	@echo "  make test-stripemock   - the Stripe adapter against stripe-mock (Docker)"
-	@echo "  make test-e2e          - the full HTTP stack end to end on Postgres 17 (Docker)"
+	@echo "  make test-e2e          - the full HTTP stack end to end on Postgres 19 (Docker)"
 	@echo "  make test-contract     - produced payloads vs Billing's and consumers' schemas"
 	@echo "  make test-helm         - chart contract tests (needs helm)"
 	@echo "  make race              - make test + make test-integration, both with -race"
@@ -95,11 +95,11 @@ help:
 	@echo "  make cover-gate        - fail if coverage.out over internal/ + pkg/ is below COVERAGE_MIN (96)"
 	@echo ""
 	@echo "Run and build"
-	@echo "  make docker-up / docker-down / docker-reset - local Postgres 17, PgBouncer, floci, stripe-mock"
+	@echo "  make docker-up / docker-down / docker-reset - local Postgres 19, PgBouncer, floci, stripe-mock"
 	@echo "  make docker-up-min     - only Postgres, PgBouncer, floci, stripe-mock (enough for make run)"
 	@echo "  make docker-clean      - prune stopped containers + unused images (run after tests)"
 	@echo "  make migrate           - apply library schemas + Billing migrations against .env"
-	@echo "  make run               - run the server against .env (frees APP_PORT first)"
+	@echo "  make run               - run the server against .env (does not free APP_PORT; fails if taken)"
 	@echo "  make build             - bin/commercial-billing, bin/jobs, bin/migrate, bin/certify"
 	@echo "  make docker-build      - build the service image (needs GO_PRIVATE_TOKEN or gh auth)"
 	@echo "  make trivy             - build the image and Trivy-scan it (CRITICAL/HIGH/UNKNOWN, fixed only); run by .githooks/pre-push"
@@ -239,7 +239,7 @@ test-unit:
 	$(GO) test ./... -count=1 -timeout 180s -v
 
 # test-integration: every suite with tag integration — testcontainers
-# Postgres 17, floci and stripe-mock are started per suite (make docker-up is
+# Postgres 19, floci and stripe-mock are started per suite (make docker-up is
 # not needed). Not yet in CI; run before a PR that touches Postgres, flows,
 # the bus, the provider or certification.
 .PHONY: test-integration
@@ -269,7 +269,7 @@ test-contract:
 	$(GO) test ./test/contract/... -count=1 -timeout 300s
 
 # test-e2e: the production router, middleware, use cases and repositories
-# over HTTP on Postgres 17 with the production roles; only the outbound world
+# over HTTP on Postgres 19 with the production roles; only the outbound world
 # is faked (test/testkit). Part of test-integration.
 .PHONY: test-e2e
 test-e2e:
@@ -430,7 +430,7 @@ trivy: docker-build
 
 # pin-base-images: rewrite the Dockerfile FROM lines to the current SHA digests
 # of the builder and runtime images (review and commit the result).
-GOLANG_IMAGE  ?= golang:1.26.11-alpine
+GOLANG_IMAGE  ?= golang:1.27.4-alpine
 RUNTIME_IMAGE ?= gcr.io/distroless/static-debian13:nonroot
 
 .PHONY: pin-base-images

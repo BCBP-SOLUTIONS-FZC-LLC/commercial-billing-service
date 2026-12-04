@@ -10,8 +10,8 @@ Billing moves money: the rules below exist to stop double charges, lost events, 
 
 ## Prerequisites
 
-- **Go 1.26.11+**, matching `go.mod`.
-- **Docker**, for the integration suites (testcontainers Postgres 17, floci for SNS/SQS/Glue, stripe-mock) and for schema-gov.
+- **Go 1.27.4+**, matching `go.mod`.
+- **Docker**, for the integration suites (testcontainers Postgres 19, floci for SNS/SQS/Glue, stripe-mock) and for schema-gov.
 - **golangci-lint** comes in as a Go tool (`go tool golangci-lint`, pinned in `go.mod`). There's nothing to install.
 - **Private modules:** set `GOPRIVATE=github.com/BCBP-SOLUTIONS-FZC-LLC/*` and `GONOSUMDB` for the same prefix (the Makefile exports both). You also need an SSH key registered with the BCBP org, so `go mod download` can fetch `platform-gincommon`, `platform-pgcommon`, `platform-events` and `platform-audit`.
 - **For `make helm-check`:** `helm` v3.19+, `promtool`, and `kubeconform` (installed by the script if missing).
@@ -23,7 +23,7 @@ git clone https://github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service
 cd commercial-billing-service
 make setup             # .env from .env-example (values match docker-compose.yml; never commit .env) + git hooks
 make tidy
-make docker-up         # Postgres 17 + PgBouncer + floci + stripe-mock
+make docker-up         # Postgres 19 + PgBouncer + floci + stripe-mock + the IAM/Entitlements dependency containers (or `make docker-up-min`: only the four)
 make migrate           # library schemas, then 000001_initial_schema
 make lint
 make test              # unit, HTTP, contract, observability (no Docker)
@@ -221,7 +221,7 @@ For the full picture see [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`.claude/key-
 | Bus | `test/bus` (`-tags=integration`) | Yes (floci) | Framed publish, ordered delivery, dedup, DLQ |
 | Stripe | `test/stripemock` (`-tags=integration`) | Yes (stripe-mock) | The Stripe adapter |
 | Certification | `test/certify` (`-tags=integration`) | Yes | `cert-1.1` end to end |
-| End to end | `test/e2e` (`-tags=integration`) | Yes | The production router and middleware over HTTP on the real `Service` and Postgres 17; only outbound calls are faked (`test/testkit`) |
+| End to end | `test/e2e` (`-tags=integration`) | Yes | The production router and middleware over HTTP on the real `Service` and Postgres 19; only outbound calls are faked (`test/testkit`) |
 | Helm | `test/helm` (`-tags=helm`) | No (helm) | Chart contract |
 
 - `make test` runs the Docker-free layers with `-race`; it is what CI runs.
@@ -290,7 +290,7 @@ Aim coverage where it matters: transition tables, money arithmetic, guards, webh
 
 ### Testcontainers note
 
-The `integration` suites start their own Postgres 17, floci and stripe-mock containers. Docker must be running, and `make docker-up` is not required for them. On macOS the Makefile points `DOCKER_HOST` at the Docker Desktop socket.
+The `integration` suites start their own Postgres 19, floci and stripe-mock containers. Docker must be running, and `make docker-up` is not required for them. On macOS the Makefile points `DOCKER_HOST` at the Docker Desktop socket.
 
 ### PgBouncer note
 
@@ -355,13 +355,12 @@ The `docs-consistency-reviewer` Claude Code agent checks a diff against this lis
 
 | Form | Use |
 |---|---|
-| `feat/billing-phase-<n>-<slug>` | Implementation phases 0–8 |
 | `feat/<topic>` | New capability outside a phase |
 | `fix/<topic>` | Bug fix |
 | `docs/<topic>` | Documentation and LLD only, e.g. `docs/billing-lld-rev-0.14-signoff` |
 | `chore/<topic>` | Dependencies, tooling, CI, refactors with no behavioural change |
 
-**Base branch:** the phase branches are stacked (each phase on the previous one), and `main` holds only the LLD until they merge. Base new work on the current phase branch, not `main`, and say which one in the PR.
+**Base branch:** `main`. The stacked `feat/billing-phase-*` branches were merged and deleted, so branch from an up-to-date `main` and open the PR against it.
 
 **Never** commit to `main`, force-push a shared branch, or merge your own PR.
 

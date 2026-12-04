@@ -84,12 +84,11 @@ The release gate in LLD §14.6 makes this explicit: a release that changes an ad
 
 **Billing is not yet releasable, even once `make ci` is green.** The blockers, all recorded in [`CHANGELOG.md`](CHANGELOG.md) (Outstanding) and [`docs/lld/billing-open-items.md`](docs/lld/billing-open-items.md):
 
-1. **The code is not on `main`.** Phases 0–8 sit on the stacked `feat/billing-phase-*` branches; `main` holds only the LLD.
-2. **The release pipeline has never run.** `release.yml` exists (maintainer process below), but its gates need configuration that doesn't exist yet: `CERTIFY_CHECK_DSN`, AWS credentials for Glue, `KUBECONFIG_B64`, `PROMETHEUS_URL`, and a `production` environment that requires PCI owner group reviewers.
-3. **The operator path is not live** (IAM OP-G2 / OP-G3). Operator routes answer `403` outside dev and test, and `OPERATOR_PATH_LIVE` must stay `false` until IAM confirms the path.
-4. **No certified provider exists in any environment.** The first Stripe certification (B-O14 → B-O17), now for adapter `1.1.0`, needs the operator path. Until then, no account can be created on Stripe.
-5. **The platform infrastructure isn't provisioned:** the IaC topology (SNS topic, queues and DLQs, Glue registry with the six schemas, database roles), Istio strict mTLS, and sidecar injection on `bff` for B-I1.
-6. **There's no production review yet.** The PCI owner group review (HLD §15.4) and the `production-data-migrations` approval are needed for the first production deploy.
+1. **The release pipeline has never run.** `release.yml` exists (maintainer process below), but its gates need configuration that doesn't exist yet: `CERTIFY_CHECK_DSN`, AWS credentials for Glue, `KUBECONFIG_B64`, `PROMETHEUS_URL`, and a `production` environment that requires PCI owner group reviewers.
+2. **The operator path is not live** (IAM OP-G2 / OP-G3). Operator routes answer `403` outside dev and test, and `OPERATOR_PATH_LIVE` must stay `false` until IAM confirms the path.
+3. **No certified provider exists in any environment.** The first Stripe certification (B-O14 → B-O17), now for adapter `1.1.0`, needs the operator path. Until then, no account can be created on Stripe.
+4. **The platform infrastructure isn't provisioned:** the IaC topology (SNS topic, queues and DLQs, Glue registry with the six schemas, database roles), Istio strict mTLS, and sidecar injection on `bff` for B-I1.
+5. **There's no production review yet.** The PCI owner group review (HLD §15.4) and the `production-data-migrations` approval are needed for the first production deploy.
 
 No support-window policy exists yet. Once `v1.0.0` runs in production, this section will define how long a superseded major line receives security-only fixes. Expect the platform convention: security fixes only, for a period the platform team sets, typically about 6 months after the next major.
 
@@ -252,7 +251,7 @@ Both are to produce a signed, scanned image, never a `latest` tag.
 
 | commercial-billing | Go (`go.mod`) | Shared platform libraries | Provider | `platform-schemagov` |
 |---|---|---|---|---|
-| Unreleased (phase branches) | `1.26.11` | `platform-gincommon/v2` v2.8.0 (v2.7.0 is the minimum: first release with the `commercial` domain), `platform-pgcommon/v2` v2.1.0, `platform-events/v2` v2.4.0, `platform-audit` v0.1.2 | `stripe-go/v87` v87.2.0, Stripe API `2026-11-18.endive`, adapter `1.1.0+stripeapi.2026-11-18.endive`, suite `cert-1.1` | `0.4` (`SCHEMA_GOV_IMAGE`, CI installs v0.4.0) |
+| Unreleased (phase branches) | `1.27.4` | `platform-gincommon/v2` v2.8.0 (v2.7.0 is the minimum: first release with the `commercial` domain), `platform-pgcommon/v2` v2.1.0, `platform-events/v2` v2.4.0, `platform-audit` v0.1.2 | `stripe-go/v87` v87.2.0, Stripe API `2026-11-18.endive`, adapter `1.1.0+stripeapi.2026-11-18.endive`, suite `cert-1.1` | `0.4` (`SCHEMA_GOV_IMAGE`, CI installs v0.4.0) |
 
 **Runtime infrastructure:**
 - PostgreSQL 17, with PgBouncer in transaction mode;

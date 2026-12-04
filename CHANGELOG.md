@@ -6,6 +6,32 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Changed (2026-12-04 — LLD rev 0.84: repository state)
+
+- Documentation said the code sat on stacked `feat/billing-phase-*` branches and `main` held only the LLD. All phases are merged to `main` and the branches are deleted: README, ARCHITECTURE, CONTRIBUTING (base branch is `main`), `.claude/CLAUDE.md`, VERSIONING (release blocker 1 removed and the rest renumbered), the LLD status and deployment-stage lines, and open item W-8 are corrected.
+
+### Changed (2026-12-03 — LLD rev 0.83: latest Go, Postgres and local images)
+
+- Go 1.26.11 → **1.27.4** (`go.mod`, the Dockerfile builder re-pinned by digest, `make pin-base-images`); every module and tool at its latest release.
+- **Postgres 19** (`postgres:19-alpine`, was 17) in `docker-compose.yml` and every testcontainers suite. The PostgreSQL 18+ images keep the cluster in `/var/lib/postgresql/<major>/docker`, so the compose volume is now mounted at `/var/lib/postgresql`; an existing Postgres 17 volume must be recreated once (`make docker-reset`).
+- floci 2.1.0 → 2.6.0, Valkey 7 → 9, WireMock 3.5.4 → 3.13.2. pgbouncer pinned to `v1.26.1-p0` (as Entitlements and Usage & Metering); `stripe-mock` and the `:main` IAM/Entitlements images track the latest tag.
+- All 33 test packages pass on Postgres 19. Production's Postgres and Go versions are Platform-SRE's decision (open item VER-1).
+
+### Fixed (2026-12-03 — LLD rev 0.82: security review)
+
+- **`client_secret` (BIL-API-4):** the 3-D Secure secret was stored in `client_action` and in the idempotency record, and returned by B-P8, B-P9, B-P21 and B-P22 to any `billing.view` holder. It is now returned in the synchronous `202` of B-P4, B-P7 and B-P20 only; rows keep `{"type":"3ds"}`, the read views drop it (also from rows an older build wrote), and the idempotency record redacts it. A lost secret is resumed through B-P23. No schema change.
+- **Documentation pages:** `/asyncapi` and `/docs/swagger/*` send `Referrer-Policy: no-referrer` and `base-uri`/`form-action`/`frame-ancestors 'none'`; `/asyncapi` drops Google Fonts and escapes every spec name written into an attribute (copy cells use `data-copy`, not inline JS); the Swagger page pins swagger-ui-dist 5.36.0 with SRI and a path-scoped CSP.
+- **Architecture:** the http adapter no longer imports `api` (`make arch-lint` was failing); the router passes the AsyncAPI bytes to the page handler.
+- **Decided against:** the customer idempotency key `bsub:<id>:customer` stays (a tenant-derived key would lock out a corrected retry for 24 h; see LLD rev 0.82).
+
+### Changed (2026-12-03 — LLD rev 0.81: local stack and documentation pages)
+
+- **Fixed:** `GET /asyncapi` returned 500 because the page parser rejected union schema types (`type: [integer, 'null']`); it now renders them as `integer | null`. `/asyncapi` is the HTML page, `/asyncapi.yaml` the raw document; the e2e test checks both.
+- **Added:** `make docker-up-min` (Postgres, PgBouncer, floci, stripe-mock only) and `make docker-clean` (stopped containers, unused images, build cache).
+- **Fixed:** `make run` no longer `kill -9`s whatever listens on `:8080` before `.env` is read (that was Docker Desktop's port proxy, which took the daemon down).
+- **Changed:** org-membership's host port is `8083` (was `8080`, which clashed with other local services); `.env-example` `CORE_BASE_URL` follows. `.env` needs `CORE_BASE_URL=http://localhost:8083` and the `AUDIT_*` lines.
+- **Docs:** README, ARCHITECTURE, `.claude/*` and the LLD (§7.6, revision 0.81) aligned; local dependency table, stale-database and `init-db.sql` troubleshooting added; multi-arch image request LD-1 recorded in `docs/lld/billing-open-items.md`.
+
 ### Changed (2026-12-02 — LLD rev 0.80: dependencies upgraded)
 
 - Shared platform libraries to their latest releases: `platform-gincommon/v2` v2.8.0, `platform-pgcommon/v2` v2.1.0, `platform-events/v2` v2.4.0 (all additive). `platform-audit` v0.1.2, `gin` v1.12.0, OpenTelemetry v1.47.0, `stripe-go/v87` v87.2.0 and Go 1.26.11 were already the latest.

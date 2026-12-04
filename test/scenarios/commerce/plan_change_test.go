@@ -180,7 +180,8 @@ func TestUpgradeOutcomes(t *testing.T) {
 	if err != nil || res.Status != "pending_payment" || res.ClientAction == nil || res.ClientAction.ClientSecret != "pi_o_secret" {
 		t.Fatalf("3ds %+v %v", res, err)
 	}
-	if got := status(res.ChangeID); got != "pending_payment/in_planchg:"+res.ChangeID+"/pi_o_secret" {
+	// BIL-API-4: no client_secret at rest.
+	if got := status(res.ChangeID); got != "pending_payment/in_planchg:"+res.ChangeID+"/" {
 		t.Fatalf("3ds row %s", got)
 	}
 	failPending(t, tenant)

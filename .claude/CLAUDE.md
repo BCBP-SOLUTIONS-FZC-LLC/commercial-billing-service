@@ -4,11 +4,11 @@ This file provides guidance to Claude Code when working with **commercial-billin
 
 ## What This Repo Is
 
-`commercial-billing` owns subscriptions, renewals, seat licensing, token add-ons, payment-provider integration (Stripe, `manual`), invoices, refunds and adjustments, and the billing lifecycle events (Go module `github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.26.11).
+`commercial-billing` owns subscriptions, renewals, seat licensing, token add-ons, payment-provider integration (Stripe, `manual`), invoices, refunds and adjustments, and the billing lifecycle events (Go module `github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.27.4).
 
 **Libraries (go.mod):** platform-gincommon v2.8.0, platform-pgcommon v2.1.0, platform-events v2.4.0, platform-audit v0.1.2, gin v1.12.0, OpenTelemetry v1.47.0, stripe-go v87.2.0 (Stripe API `2026-11-18.endive`; Stripe adapter version 1.1.0, not yet certified). Binaries: `cmd/server` (`commercial-billing`), `cmd/jobs` (eleven CronJobs), `cmd/migrate`, `cmd/certify` (not in the image). Helm chart 0.7.0 (Kubernetes ≥ 1.30, Istio ≥ 1.24 native sidecars, Helm ≥ 3.19).
 
-**Owns:** its Postgres 17 database (RLS per tenant; roles `billing_app` and `billing_system`), the `billing.events` SNS topic (through the platform-events outbox), the provider ledger `payment_event_ledger`.
+**Owns:** its Postgres 19 database (RLS per tenant; roles `billing_app` and `billing_system`), the `billing.events` SNS topic (through the platform-events outbox), the provider ledger `payment_event_ledger`.
 
 **Does NOT own:** tenant data and lifecycle (IAM Core / Org & Membership), realms (Realm Provisioner), quotas and eligibility (Entitlements), usage (Usage & Metering), card data (the provider: **PCI SAQ A**, no PAN ever reaches Billing).
 
@@ -20,9 +20,9 @@ This file provides guidance to Claude Code when working with **commercial-billin
 - webhook B-W1 `POST /api/v1/webhooks/:provider` (provider signature only);
 - operator routes B-O1…B-O19 (`/api/v1/operator/…`; `403` until `OPERATOR_PATH_LIVE=true`, `BIL-AUTH-6`).
 
-**Status:** Phases 0–8 are implemented. Phases 0–5 sit on the stacked branches `feat/billing-phase-0-scaffolding` … `feat/billing-phase-5-api`; phases 6–8 and all later work (platform-library routing, RFC 9457, observability standard, tests, CI/CD, and the two production-readiness review rounds of LLD rev 0.59 and 0.60) are on `feat/billing-phase-6-flows`. `main` holds only the LLD. Nothing is deployed to any environment. Go-live still waits on cross-team items (`docs/lld/billing-open-items.md`), the Stripe adapter 1.1.0 certification and the LLD §20.10 checks.
+**Status:** Phases 0–8 are implemented and merged to `main`, with all later work (platform-library routing, RFC 9457, observability standard, tests, CI/CD, and the two production-readiness review rounds of LLD rev 0.59 and 0.60). Nothing is deployed to any environment. Go-live still waits on cross-team items (`docs/lld/billing-open-items.md`), the Stripe adapter 1.1.0 certification and the LLD §20.10 checks.
 
-**LLD:** `docs/lld/commercial-lld-billing-service.md` (rev 0.80 at the time of writing; read the header) is the source of truth. **Implement what it says; don't invent endpoints, fields, events, statuses or config.** Open items and hand-offs to other teams: `docs/lld/billing-open-items.md` (there is no `docs/handoff/` directory any more). Invariant coverage: `docs/invariants-coverage.md`.
+**LLD:** `docs/lld/commercial-lld-billing-service.md` (rev 0.84 at the time of writing; read the header) is the source of truth. **Implement what it says; don't invent endpoints, fields, events, statuses or config.** Open items and hand-offs to other teams: `docs/lld/billing-open-items.md` (there is no `docs/handoff/` directory any more). Invariant coverage: `docs/invariants-coverage.md`.
 
 Detail lives in the topic files next to this one:
 - `key-files.md`: per-file notes;
@@ -36,9 +36,11 @@ Detail lives in the topic files next to this one:
 ## Common Commands
 
 ```bash
-make docker-up        # Postgres :5634, PgBouncer :5633, floci (SNS/SQS/Glue) :4667, stripe-mock :12111
+make docker-up        # Postgres :5634, PgBouncer :5633, floci (SNS/SQS/Glue) :4667, stripe-mock :12111 + dependency containers (org-membership :8083, realm-provisioner :8081, entitlements :8280, audit-log :8082; amd64-only)
+make docker-up-min    # only the four infrastructure services (enough for make run; lighter on Docker Desktop)
+make docker-clean     # after a test run: prune stopped containers, unused images, build cache
 make migrate          # cmd/migrate against .env
-make run              # go run ./cmd/server (sources .env)
+make run              # go run ./cmd/server (sources .env; does not kill the port holder)
 
 make fmt / fmt-check  # gofmt
 make vet
@@ -47,7 +49,7 @@ make arch-lint        # go-arch-lint (.go-arch-lint.yml, LLD §3.2)
 make guards           # BIL-PCI-1 stripe imports, BIL-OPS-2 outbox access, RFC 9457 problem details, BIL-OPS-11 pgcommon
 
 make test             # go test ./... -race (unit + contract, no Docker)
-make test-integration # ./test/... ./internal/... ./cmd/... -tags=integration (testcontainers Postgres 17; Docker)
+make test-integration # ./test/... ./internal/... ./cmd/... -tags=integration (testcontainers Postgres 19; Docker)
 make test-contract    # ./test/contract/... (produced payloads vs consumers' schemas)
 make cover
 
@@ -97,7 +99,7 @@ make ci               # fmt-check vet lint arch-lint guards test build
 Each invariant is referenced by ID in a comment at its enforcement point and has a test whose name contains the ID (e.g. `TestBIL_SEAT_3_…`). Update `docs/invariants-coverage.md` in the same change.
 
 - **Money:** `domain.Money{AmountMinor int64, Currency}` everywhere; never `float64`. Fallback proration uses `math/big` and rounds half-up once at the end (§8.5.3, `BIL-SEAT-5`).
-- **PCI (`BIL-PCI-1..3`, `BIL-API-4`):** no PAN, CVV, expiry, provider key or webhook secret in any table, log, event, span or error. `client_secret` only in the 3-D Secure action object returned to the caller that started the payment. The ledger payload is allow-listed.
+- **PCI (`BIL-PCI-1..3`, `BIL-API-4`):** no PAN, CVV, expiry, provider key or webhook secret in any table, log, event, span or error. `client_secret` only in the synchronous 3-D Secure action returned to the caller that started the payment; never stored, never on a read (rev 0.82). The ledger payload is allow-listed.
 - **`BIL-CONC-1`:** every write to a subscription, item, schedule, purchase or saga first takes the per-tenant advisory lock (`Service.locked`).
 - **`BIL-CONC-2` / `BIL-OPS-3`:** no provider, IAM or Entitlements HTTP call inside an open transaction. Commit intent → call outside → commit outcome under the lock with a re-read.
 - **`BIL-EVT-2` / `BIL-EVT-5`:** a state change and its event commit in one transaction through the ordered outbox keyed by `tenant_id`; nothing is published outside the outbox. Audit (AL-5) goes in the same transaction through the `AuditWriter` port.
@@ -121,6 +123,6 @@ Each invariant is referenced by ID in a comment at its enforcement point and has
 - Every LLD revision gets a row in its revision history and the header `Status` line bumps to the new rev.
 - Generated files are never hand-edited: `docs/swagger/openapi.json`, `internal/adapters/eventbus/schemas/*.json`, `docs/observability/metric-registry.md` (a hook blocks it).
 - `.env` holds secrets and is never edited; change `.env-example`.
-- One branch per phase/flow (`feat/billing-phase-<n>-<slug>`); never commit to `main`; production changes need a PCI owner group reviewer (HLD §15.4).
+- One branch per change (`feat/`, `fix/`, `docs/` or `chore/<topic>`), based on `main`; never commit to `main`; production changes need a PCI owner group reviewer (HLD §15.4).
 - Cross-team requests and hand-offs are recorded in `docs/lld/billing-open-items.md` (by team, plus the §7 tracker), not in separate files.
 - Never commit binaries: build with `make build` (`bin/`); `.gitignore` ignores only the root-level `/server`, `/jobs`, `/migrate`, `/certify` and `/commercial-billing` (root-anchored, so `cmd/server/` stays visible).
