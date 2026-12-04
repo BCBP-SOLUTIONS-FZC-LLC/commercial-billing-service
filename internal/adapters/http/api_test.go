@@ -23,7 +23,7 @@ const (
 	tenantB               = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 	someID                = "0193a7c2-5d1e-7b40-8f2a-1c9e3b7d6a01"
 	userID                = "4b1e8a52-1111-4222-8333-944455556666"
-	notificationPrincipal = "cluster.local/ns/tender-app/sa/notification-router"
+	notificationPrincipal = "cluster.local/ns/notification/sa/notification-router"
 	bffXFCC               = `By=spiffe://cluster.local/ns/billing/sa/commercial-billing;Hash=abc;URI=spiffe://cluster.local/ns/bff/sa/bff-signup`
 	reason10              = "A sufficiently long operator reason"
 )
@@ -635,6 +635,9 @@ func TestB_I2(t *testing.T) {
 	}
 	for name, h := range map[string]map[string]string{
 		"no principal": {}, "bff": xfcc("cluster.local/ns/bff/sa/bff-signup"), "gateway": xfcc("cluster.local/ns/gateway/sa/envoy-gateway"),
+		// The namespace Notification's first hand-off named; it runs in `notification`.
+		"tender-app router":          xfcc("cluster.local/ns/tender-app/sa/notification-router"),
+		"other notification account": xfcc("cluster.local/ns/notification/sa/notification-dispatcher"),
 	} {
 		if w := do(r, req{"GET", path, "", h}); w.Code != 403 {
 			t.Errorf("%s: %d", name, w.Code)

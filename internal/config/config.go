@@ -386,7 +386,7 @@ func LoadFromFor(getenv func(string) string, b Binary) (Config, []Problem) {
 		l.fail("COMMERCIAL_SYSTEM_PRINCIPAL", "fixed value 00000000-0000-0000-0000-0000000000c1")
 	}
 	c.BFFCallerPrincipal = l.str("BFF_CALLER_PRINCIPAL", "cluster.local/ns/bff/sa/bff-signup")
-	c.NotificationCallerPrincipal = l.str("NOTIFICATION_CALLER_PRINCIPAL", "cluster.local/ns/tender-app/sa/notification-router")
+	c.NotificationCallerPrincipal = l.str("NOTIFICATION_CALLER_PRINCIPAL", "cluster.local/ns/notification/sa/notification-router")
 
 	c.LogLevel = l.oneOf("LOG_LEVEL", "info", "debug", "info", "warn", "error")
 	c.LogHashSalt = l.secret("LOG_HASH_SALT")

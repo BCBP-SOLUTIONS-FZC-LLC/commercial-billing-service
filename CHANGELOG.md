@@ -6,13 +6,17 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Fixed — Notification namespace is `notification`, not `tender-app` (LLD rev 0.87)
+
+- Notification's first hand-off named `tender-app`; it runs in its own `notification` namespace (their HLD v0.8, C-COM-5). As built, B-I2 would have refused every Notification call. `NOTIFICATION_CALLER_PRINCIPAL` and `istio.notificationPrincipal` are now `cluster.local/ns/notification/sa/notification-router`, and `networkPolicy.notificationNamespace` is `notification`. The pod label, the Router-only admission and the route are unchanged. The earlier changelog entries that name `tender-app` were corrected in place.
+
 ### Changed (2026-12-05 — Notification confirmed the B-I2 pod label)
 
-- Notification confirmed `app.kubernetes.io/name: notification-router` in `tender-app`, so `networkPolicy.notificationPodLabels` is unchanged and the "assumed" notes in the chart comment, README, LLD and `.claude/` are replaced by "confirmed". They will call B-I2 from the Router only, with no identity headers, cache 300 s, and email the owner only on `404 BILLING_CONTACT_NOT_FOUND`. They start in staging.
+- Notification confirmed `app.kubernetes.io/name: notification-router` in `notification`, so `networkPolicy.notificationPodLabels` is unchanged and the "assumed" notes in the chart comment, README, LLD and `.claude/` are replaced by "confirmed". They will call B-I2 from the Router only, with no identity headers, cache 300 s, and email the owner only on `404 BILLING_CONTACT_NOT_FOUND`. They start in staging.
 
 ### Added (2026-12-05 — Notification hand-off C-COM-2: billing-contact read, B-I2)
 
-- **B-I2 `GET /api/v1/internal/tenants/:id/billing-contact`** returns `{name, email}` to Notification, which reads the contact at routing time because events carry no personal data (HLD §9.4). Mesh-only: `requireNotificationCaller` admits the principal in `NOTIFICATION_CALLER_PRINCIPAL` (`cluster.local/ns/tender-app/sa/notification-router`); any other caller, including the BFF, gets `403`. `404 BILLING_CONTACT_NOT_FOUND` (new code) when the account has no contact email (never set, or nulled by `pii-minimisation`) or no account exists; Notification then emails the owner only. The address is never logged. Not behind a feature flag.
+- **B-I2 `GET /api/v1/internal/tenants/:id/billing-contact`** returns `{name, email}` to Notification, which reads the contact at routing time because events carry no personal data (HLD §9.4). Mesh-only: `requireNotificationCaller` admits the principal in `NOTIFICATION_CALLER_PRINCIPAL` (`cluster.local/ns/notification/sa/notification-router`); any other caller, including the BFF, gets `403`. `404 BILLING_CONTACT_NOT_FOUND` (new code) when the account has no contact email (never set, or nulled by `pii-minimisation`) or no account exists; Notification then emails the owner only. The address is never logged. Not behind a feature flag.
 - **Helm:** the AuthorizationPolicy admits the principal on `GET /api/v1/internal/tenants/*/billing-contact` only (the CD-19 pattern); the NetworkPolicy admits Notification's pods (`networkPolicy.notificationNamespace` / `notificationPodLabels`). **The pod label `app.kubernetes.io/name: notification-router` is an assumption** (the hand-off names only the namespace and ServiceAccount); Notification must confirm it.
 - Route count 47 → 48; OpenAPI regenerated.
 - **Open (Notification questions):** the contact's locale is not stored (Notification uses the tenant's default); whether the contact also gets the day-30 suspension email, whether `TenantSubscriptionCancelled.reason` may be shown, and whether `invoice_ref` has a customer-facing URL are Commercial decisions not made here.

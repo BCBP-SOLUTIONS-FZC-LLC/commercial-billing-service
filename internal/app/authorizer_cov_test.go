@@ -91,7 +91,7 @@ func TestCallerPermissions(t *testing.T) {
 }
 
 func TestRequireNotificationCaller(t *testing.T) {
-	allowed := "cluster.local/ns/tender-app/sa/notification-router"
+	allowed := "cluster.local/ns/notification/sa/notification-router"
 	if err := RequireNotificationCaller(Caller{Principal: allowed}, allowed); err != nil {
 		t.Fatalf("matching principal: %v", err)
 	}

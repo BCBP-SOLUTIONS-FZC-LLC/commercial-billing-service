@@ -327,7 +327,7 @@ func TestNetworkPolicy(t *testing.T) {
 		t.Fatal("NetworkPolicy missing")
 	}
 	text := fmt.Sprint(np)
-	for _, s := range []string{"commercial-entitlements", "iam-org-membership", "iam-realm-provisioner", "iam-audit-log", "bff-signup", "notification-router", "tender-app", "monitoring", "observability"} {
+	for _, s := range []string{"commercial-entitlements", "iam-org-membership", "iam-realm-provisioner", "iam-audit-log", "bff-signup", "notification-router", "notification", "monitoring", "observability"} {
 		if !strings.Contains(text, s) {
 			t.Errorf("NetworkPolicy lacks %s", s)
 		}
@@ -342,10 +342,13 @@ func TestAuthorizationPolicyAdmitsNotificationOnBI2(t *testing.T) {
 		t.Fatal("AuthorizationPolicy missing")
 	}
 	text := fmt.Sprint(get(ap, "spec", "rules"))
-	for _, s := range []string{"cluster.local/ns/tender-app/sa/notification-router", "/api/v1/internal/tenants/*/billing-contact"} {
+	for _, s := range []string{"cluster.local/ns/notification/sa/notification-router", "/api/v1/internal/tenants/*/billing-contact"} {
 		if !strings.Contains(text, s) {
 			t.Errorf("AuthorizationPolicy lacks %s", s)
 		}
+	}
+	if strings.Contains(text, "tender-app") || strings.Contains(text, "notification-dispatcher") {
+		t.Errorf("only notification/notification-router is admitted on B-I2: %s", text)
 	}
 }
 

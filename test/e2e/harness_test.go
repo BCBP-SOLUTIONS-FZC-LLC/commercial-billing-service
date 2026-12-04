@@ -82,7 +82,7 @@ type server struct {
 }
 
 const bffPrincipal = "cluster.local/ns/bff/sa/bff-signup"
-const notificationPrincipal = "cluster.local/ns/tender-app/sa/notification-router"
+const notificationPrincipal = "cluster.local/ns/notification/sa/notification-router"
 
 // newServer starts Billing over httptest with o, sharing the suite's database.
 func newServer(t *testing.T, o opts) *server {
@@ -153,7 +153,7 @@ func bff(tenant string) headers {
 }
 
 // notification is B-I2's caller: the XFCC the sidecar sets for
-// tender-app/notification-router. No CD-19 identity headers.
+// notification/notification-router. No CD-19 identity headers.
 func notification() headers {
 	return headers{"X-Forwarded-Client-Cert": "By=spiffe://cluster.local/ns/billing/sa/commercial-billing;Hash=abc;URI=spiffe://" + notificationPrincipal}
 }

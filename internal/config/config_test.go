@@ -49,7 +49,7 @@ func TestDefaultsMatchLLD(t *testing.T) {
 		want any
 	}{
 		{"AppName", c.AppName, "commercial-billing"},
-		{"NotificationCallerPrincipal", c.NotificationCallerPrincipal, "cluster.local/ns/tender-app/sa/notification-router"},
+		{"NotificationCallerPrincipal", c.NotificationCallerPrincipal, "cluster.local/ns/notification/sa/notification-router"},
 		{"AppEnv", c.AppEnv, "dev"},
 		{"AppPort", c.AppPort, 8080},
 		{"MetricsPort", c.MetricsPort, 9090},

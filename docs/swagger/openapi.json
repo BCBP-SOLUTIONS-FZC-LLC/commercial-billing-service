@@ -2332,7 +2332,7 @@
     },
     "/api/v1/internal/tenants/{id}/billing-contact": {
       "get": {
-        "description": "mTLS principal cluster.local/ns/tender-app/sa/notification-router only; 404 BILLING_CONTACT_NOT_FOUND when no contact email is set. Never logs the address.",
+        "description": "mTLS principal cluster.local/ns/notification/sa/notification-router only; 404 BILLING_CONTACT_NOT_FOUND when no contact email is set. Never logs the address.",
         "operationId": "B-I2",
         "parameters": [
           {
