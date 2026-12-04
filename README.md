@@ -377,7 +377,7 @@ Binaries are built into `bin/` (`make build`); never commit one. `.gitignore` al
 |---|---|
 | Tenant UI | Go through the gateway, which injects `x-user-id`, `x-tenant-id` and `x-tenant-roles` |
 | Signup BFF (B-I1) | Run as `bff/bff-signup` on the mesh with sidecar injection, so XFCC carries its certificate. NetworkPolicy admits only that pod |
-| Notification router (B-I2) | Run as `tender-app/notification-router` on the mesh with sidecar injection. NetworkPolicy admits the pods in `networkPolicy.notificationNamespace` matching `notificationPodLabels` (label assumed, to be confirmed); the AuthorizationPolicy admits `GET` on `/api/v1/internal/tenants/*/billing-contact` only |
+| Notification router (B-I2) | Run as `tender-app/notification-router` on the mesh with sidecar injection. NetworkPolicy admits the pods in `networkPolicy.notificationNamespace` matching `notificationPodLabels` (label confirmed by Notification, 5 Dec 2026); the AuthorizationPolicy admits `GET` on `/api/v1/internal/tenants/*/billing-contact` only |
 | Operator tooling | Go through the operator gateway (platform realm, `platform_operator`) — open only once OP-G2 / OP-G3 are live |
 
 Billing's own outbound identity is `commercial-system` (CD-19). It is rejected inbound on every route (`BIL-AUTH-4`).
