@@ -8,11 +8,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2/pkg/events"
-
-	"github.com/aws/aws-sdk-go-v2/service/glue"
-	gluetypes "github.com/aws/aws-sdk-go-v2/service/glue/types"
 	"github.com/google/uuid"
+
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2/pkg/events"
 )
 
 const tenant = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
@@ -75,25 +73,32 @@ func TestValidatingCodec(t *testing.T) {
 	}
 }
 
+// fakeGlue implements events.GlueClient for unit tests.
 type fakeGlue struct {
-	status gluetypes.SchemaVersionStatus
+	status string
 	err    error
 	defs   map[string]string
 }
 
-func (f *fakeGlue) GetSchemaByDefinition(_ context.Context, in *glue.GetSchemaByDefinitionInput, _ ...func(*glue.Options)) (*glue.GetSchemaByDefinitionOutput, error) {
+func (f *fakeGlue) SchemaVersionByDefinition(_ context.Context, _, schemaName, definition string) (events.GlueSchemaVersion, error) {
 	if f.err != nil {
-		return nil, f.err
+		return events.GlueSchemaVersion{}, f.err
 	}
-	f.defs[*in.SchemaId.SchemaName] = *in.SchemaDefinition
-	id := uuid.NewSHA1(uuid.NameSpaceOID, []byte(*in.SchemaId.SchemaName)).String()
-	return &glue.GetSchemaByDefinitionOutput{SchemaVersionId: &id, Status: f.status}, nil
+	if f.defs != nil {
+		f.defs[schemaName] = definition
+	}
+	id := uuid.NewSHA1(uuid.NameSpaceOID, []byte(schemaName)).String()
+	return events.GlueSchemaVersion{ID: id, Status: f.status}, nil
 }
 
 func TestGlueCodec(t *testing.T) {
 	ctx := context.Background()
-	g := &fakeGlue{status: gluetypes.SchemaVersionStatusAvailable, defs: map[string]string{}}
-	c, err := NewGlueCodec(ctx, g, "billing-events")
+	schemas, err := producedDefinitions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &fakeGlue{status: events.GlueStatusAvailable, defs: map[string]string{}}
+	c, err := events.NewGlueCodec(ctx, g, events.GlueCodecConfig{Registry: "billing-events", Schemas: schemas})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,15 +121,15 @@ func TestGlueCodec(t *testing.T) {
 	if _, err := c.Decode(ctx, "", []byte{0x01}); err == nil {
 		t.Error("short payload decoded")
 	}
-	if _, _, err := c.Encode(ctx, "TenantConverted", payload); !errors.Is(err, ErrNoSchema) {
+	if _, _, err := c.Encode(ctx, "TenantConverted", payload); !errors.Is(err, events.ErrGlueNoSchema) {
 		t.Errorf("unknown type: %v", err)
 	}
 
 	// Startup fails when a definition is not registered or not AVAILABLE.
-	if _, err := NewGlueCodec(ctx, &fakeGlue{err: errors.New("EntityNotFoundException")}, "billing-events"); err == nil {
+	if _, err := events.NewGlueCodec(ctx, &fakeGlue{err: errors.New("EntityNotFoundException")}, events.GlueCodecConfig{Registry: "billing-events", Schemas: schemas}); err == nil {
 		t.Error("unregistered definition accepted")
 	}
-	if _, err := NewGlueCodec(ctx, &fakeGlue{status: gluetypes.SchemaVersionStatusPending, defs: map[string]string{}}, "billing-events"); err == nil {
+	if _, err := events.NewGlueCodec(ctx, &fakeGlue{status: "PENDING", defs: map[string]string{}}, events.GlueCodecConfig{Registry: "billing-events", Schemas: schemas}); err == nil {
 		t.Error("PENDING version accepted")
 	}
 }
@@ -150,7 +155,7 @@ func TestDefinitionMatchesSchemaGov(t *testing.T) {
 			t.Errorf("%s: definition differs from json.dumps\n got %s\nwant %s", file, got, out)
 		}
 	}
-	if got := asciiEscape([]byte("\"\u00e9\U0001F600\"")); got != `"\u00e9\ud83d\ude00"` {
+	if got := asciiEscape([]byte("\"é\U0001F600\"")); got != `"\u00e9\ud83d\ude00"` {
 		t.Errorf("asciiEscape: %q", got)
 	}
 }

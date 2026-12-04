@@ -57,12 +57,12 @@ Per-file notes on wiring decisions and where invariants are enforced. When a not
 - **`http/asyncapi.go`**: `GET /asyncapi` renders `api/asyncapi.yaml` as a BCBP-branded HTML page (`AsyncAPIPageHandler`); `GET /asyncapi.yaml` serves the raw document. `schemaType` accepts a JSON Schema `type` as a string or a union list (`[integer, 'null']`, shown as `integer | null`). `/docs/swagger/*` serves the branded Swagger UI (`openapi.go`).
 - **`webhook/handler.go`**: B-W1 `POST /api/v1/webhooks/:provider`: body limit, verify signature, ledger insert before anything else (`BIL-PAY-1`), duplicate → `200`.
 - **`consumer/consumer.go`**: `tenant-billing-q`, `usage-billing-q`; Glue decode, embedded-schema check, DLQ on decode, schema or future-time failures.
-- **`eventbus/`**: Glue encode codec (`glue_codec.go`, `glue_client.go`; platform-events ships only the decoder), `ValidatingCodec`, embedded `schemas/*.json` (generated from `api/asyncapi.yaml`, don't edit).
+- **`eventbus/`**: Glue encode/decode codec via `events.GlueCodec` (platform-events v2.4.0); `glue_client.go` wraps the AWS Glue SDK as `events.GlueClient` (the only file naming the Glue SDK); `ValidatingCodec`; embedded `schemas/*.json` (generated from `api/asyncapi.yaml` by `make schema-extract`, don't edit).
 - **`postgres/`**: repositories, `tx.go` (`RunInTenantTx`, `RunInSystemTx`, `app.tenant_id` transaction-local), `event_enqueuer.go` (ordered outbox), `audit_writer.go`, `metrics_snapshot.go` (cross-tenant gauges, system pool, aggregates only), `outbox_prune.go`, `migrate.go`, `migrations/`.
 - **`provider/stripe/`**: the only `github.com/stripe/*` importer (`BIL-PCI-1`); webhook verifier, normaliser, error mapper. **`provider/manual/`**: the stub provider. **`provider/` (registry)**: certification gate (`BIL-PROV-1`).
 - **`iamclient/`**: Core (I-11, I-18) and Realm Provisioner (RP-3, RP-4, RP-11) as `commercial-system`. **`entitlementsclient/`**: the eligibility `GET`. Both use **`httpx`** (timeouts, dependency metrics, tracing).
 - **`metrics/`**: the 33 Tier-3 `commercial_billing_*` metrics (§11.2) on gincommon's registry, including `commercial_billing_background_loop_running{loop}`; `enqueuer.go` (`CountingEnqueuer`, events emitted), `push.go` (CronJob Pushgateway push). `TestInventoryUpToDate` keeps `docs/observability/metric-registry.md` in sync.
-- **`observability/`**: `port.Tracer` on gincommon's tracer (the only package allowed OpenTelemetry types).
+- **`observability/`**: `port.Tracer` via `gincommon.StartSpan`, `gincommon.WithSpanLink`, `gincommon.SpanRefFromContext` (gincommon v2.9.0); no direct OpenTelemetry imports remain (the depguard rule still allows them here if needed).
 
 ## Shared package (`pkg/`)
 

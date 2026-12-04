@@ -1033,9 +1033,7 @@ A service consuming `billing.events` must:
 
 **Gaps known in this repository:**
 - **Caches:** the price-book and I-11 display caches of LLD §6 are not implemented (see Cache strategy).
-- **Glue encoder:** it is Billing's own (`adapters/eventbus/glue_codec.go`), written when platform-events shipped only a decoder. platform-events v2.4.0 adds `GlueCodec`; switching to it is a follow-up (LLD rev 0.80).
-- **Tracing exception:** `adapters/observability` still names OpenTelemetry types for span attributes, links and the log span id, because gincommon has no helper for them yet.
-- **`Retry-After`** is set by Billing because gincommon has no header hook.
+- **`Retry-After`** is set by Billing because gincommon has no header hook for it.
 
 ---
 

@@ -48,9 +48,9 @@ func run() int {
 	}
 	defer func() { _ = gincommon.Shutdown(log) }()
 
-	dsn := pgadapter.MigrationDSN()
-	if dsn == "" {
-		log.Error("migrate: no database DSN; set MIGRATION_DATABASE_URL (direct to Postgres, not PgBouncer)", nil)
+	dsn, dsnErr := pgadapter.MigrationDSN()
+	if dsnErr != nil {
+		log.Error("migrate: "+dsnErr.Error(), nil)
 		return 1
 	}
 

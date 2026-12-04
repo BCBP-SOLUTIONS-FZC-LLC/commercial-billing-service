@@ -74,7 +74,11 @@ func TestMigrateSchemaUnreachable(t *testing.T) {
 
 func TestMigrationDSNPrefersMigrationURL(t *testing.T) {
 	t.Setenv("MIGRATION_DATABASE_URL", "postgres://billing_migrator@db:5432/billing")
-	if got := MigrationDSN(); got != "postgres://billing_migrator@db:5432/billing" {
+	got, err := MigrationDSN()
+	if err != nil {
+		t.Fatalf("MigrationDSN error: %v", err)
+	}
+	if got != "postgres://billing_migrator@db:5432/billing" {
 		t.Errorf("MigrationDSN = %q", got)
 	}
 }
