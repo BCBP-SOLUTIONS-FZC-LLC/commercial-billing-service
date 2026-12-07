@@ -429,6 +429,26 @@ COMMIT;
 SQL
 pass "subscription_items repair complete"
 
+# ── Repair: fix iam_lifecycle for paid tenants ────────────────────────────
+# B-O1 (operator stub) always creates billing_accounts with iam_lifecycle='trial'.
+# In production IAM updates this to 'active' after payment. Patch it here so
+# token-addon eligibility (BIL-ADD-1) works correctly for paid test tenants.
+section "REPAIR — iam_lifecycle: set active for paid tenants"
+psql "$DB_APP" -q <<SQL
+BEGIN;
+UPDATE billing_accounts
+SET iam_lifecycle = 'active'
+WHERE tenant_id IN (
+  '$TENANT_ACTIVE',
+  '$TENANT_PAST_DUE',
+  '$TENANT_PAUSED',
+  '$TENANT_PLAN_CHANGE',
+  '$TENANT_SEAT_REDUCTION'
+);
+COMMIT;
+SQL
+pass "iam_lifecycle repair complete (paid tenants set to active)"
+
 echo -e "${G}╔═════════════════════════════════════════════════════════════════════╗${N}"
 echo -e "${G}║   SEED COMPLETE — Paste these into your Postman environment         ║${N}"
 echo -e "${G}╚═════════════════════════════════════════════════════════════════════╝${N}"
