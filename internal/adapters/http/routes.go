@@ -204,6 +204,26 @@ func hostedSession(urlField string, fn func(a *APIConfig, c *gin.Context, w app.
 var internalRoute = route("B-I1", mPost, "/api/v1/internal/subscriptions/authorize-and-charge", idemRequired,
 	handlerFactory{req: typeOf[app.AuthorizeChargeRequest](), res: typeOf[app.ChargeResult](), status: http.StatusCreated, make: authorizeAndCharge})
 
+// internalContactRoute is B-I2: Notification reads a tenant's billing contact.
+var internalContactRoute = route("B-I2", mGet, "/api/v1/internal/tenants/:id/billing-contact", idemNone,
+	noBody(200, func(a *APIConfig, c *gin.Context, w app.Caller) (app.NotificationContact, error) {
+		if err := rejectSystemHeaders(c); err != nil {
+			return app.NotificationContact{}, err
+		}
+		return a.Internal.NotificationContact(c.Request.Context(), w, c.Param("id"))
+	}))
+
+// rejectSystemHeaders is BIL-AUTH-4 for the internal routes, which read no
+// CD-19 identity: commercial-system is refused from the raw headers, even
+// behind an admitted mesh principal.
+func rejectSystemHeaders(c *gin.Context) error {
+	if c.GetHeader("x-user-id") == domain.CommercialSystemPrincipal ||
+		slices.Contains(strings.Split(strings.ReplaceAll(c.GetHeader("x-tenant-roles"), " ", ""), ","), domain.RoleCommercialSystem) {
+		return domain.NewError(domain.ErrInsufficientRole, "commercial-system is not accepted inbound")
+	}
+	return nil
+}
+
 func authorizeAndCharge(a *APIConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var r app.AuthorizeChargeRequest
@@ -214,9 +234,8 @@ func authorizeAndCharge(a *APIConfig) gin.HandlerFunc {
 		// BIL-AUTH-4 (rev 0.73): B-I1 reads no CD-19 identity, so the
 		// system-caller check reads the raw headers: commercial-system is
 		// refused even behind the BFF's principal.
-		if c.GetHeader("x-user-id") == domain.CommercialSystemPrincipal ||
-			slices.Contains(strings.Split(strings.ReplaceAll(c.GetHeader("x-tenant-roles"), " ", ""), ","), domain.RoleCommercialSystem) {
-			writeError(c, domain.NewError(domain.ErrInsufficientRole, "commercial-system is not accepted inbound"))
+		if err := rejectSystemHeaders(c); err != nil {
+			writeError(c, err)
 			return
 		}
 		who := caller(c)

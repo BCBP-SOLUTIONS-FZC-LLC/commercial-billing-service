@@ -265,6 +265,21 @@ func (s *Service) GetBillingContact(ctx context.Context, _ Caller, tenantID stri
 	return contactView(a), err
 }
 
+// NotificationContact is B-I2: Notification reads the billing contact at
+// routing time because events carry no personal data (§9.4). An account with
+// no contact email, or none at all, is 404 BILLING_CONTACT_NOT_FOUND, and
+// Notification then emails the tenant owner only. The address is never logged.
+func (s *Service) NotificationContact(ctx context.Context, _ Caller, tenantID string) (NotificationContact, error) {
+	a, err := s.account(ctx, tenantID)
+	if err != nil && !domain.HasCode(err, domain.ErrSubscriptionNotFound) {
+		return NotificationContact{}, err
+	}
+	if err != nil || a.BillingContactEmail == nil || *a.BillingContactEmail == "" {
+		return NotificationContact{}, domain.NewError(domain.ErrBillingContactNotFound, "no billing contact is set for this tenant")
+	}
+	return NotificationContact{Name: a.BillingContactName, Email: *a.BillingContactEmail}, nil
+}
+
 // UpdateBillingContact is B-P26: the provider customer first (invoices and
 // dunning emails go there), then the account with its record_version. No
 // bus event (PII stays off the bus).

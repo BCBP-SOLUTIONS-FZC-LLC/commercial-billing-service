@@ -85,6 +85,8 @@ istio:
     enabled: true
   gatewayPrincipal: cluster.local/ns/gateway/sa/envoy-gateway
   bffPrincipal: cluster.local/ns/bff/sa/bff-signup
+  # B-I2 (billing contact read): Notification's router, admitted by exact path.
+  notificationPrincipal: cluster.local/ns/notification/sa/notification-router
 
 podAnnotations: {}
 podLabels: {}
@@ -176,6 +178,7 @@ env:
   AUTO_PAUSE_ON_OPERATOR_SUSPENSION: "true"
   AUTO_REVERT_ON_EFW: "false"
   BFF_CALLER_PRINCIPAL: cluster.local/ns/bff/sa/bff-signup
+  NOTIFICATION_CALLER_PRINCIPAL: cluster.local/ns/notification/sa/notification-router
   # Audit (platform-audit, §3.3).
   AUDIT_LOG_BASE_URL: http://iam-audit-log.iam.svc.cluster.local:8080
   AUDIT_SOURCE_SERVICE: commercial-billing
@@ -280,6 +283,12 @@ networkPolicy:
   bffNamespace: bff
   bffPodLabels:
     app.kubernetes.io/name: bff-signup
+  # Notification's router calls B-I2 (billing contact). Namespace and
+  # ServiceAccount come from Notification's hand-off (2026-12-05); the pod
+  # label was confirmed by Notification on 2026-12-05.
+  notificationNamespace: notification
+  notificationPodLabels:
+    app.kubernetes.io/name: notification-router
   observabilityNamespace: observability     # OTel collector, Pushgateway
   istioNamespace: istio-system               # istiod (sidecar xDS and certificates, 15012)
   iamNamespace: iam                          # Core, RP, Audit Log

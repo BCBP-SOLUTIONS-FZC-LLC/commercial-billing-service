@@ -34,6 +34,7 @@ var summaries = map[string]string{
 	"B-P20": "Buy token packs (§8.7)", "B-P21": "Add-on purchase status", "B-P22": "Add-on purchase history",
 	"B-P23": "Hosted payment page when the off-session charge needs the customer", "B-P24": "Status, plan and seat history",
 	"B-P25": "Billing contact, company, country, tax id", "B-P26": "Update the billing contact",
+	"B-I2": "Billing contact (name, email) for Notification's routing (Notification router only)",
 	"B-I1": "Direct paid signup: create account and subscription, charge (Signup BFF only)",
 	"B-O1": "Phase 1 conversion stub", "B-O2": "Credit or debit on the customer balance", "B-O3": "Refund all or part of a paid invoice",
 	"B-O4": "Invoice list including void and uncollectible", "B-O5": "Start a provider reconciliation run", "B-O6": "Reconciliation run status and findings",
@@ -59,7 +60,7 @@ type obj = map[string]any
 func OpenAPI() []byte {
 	g := &schemaGen{defs: obj{}}
 	paths := obj{}
-	defs := append(append(append([]routeDef{}, tenantRoutes...), internalRoute), operatorRoutes...)
+	defs := append(append(append([]routeDef{}, tenantRoutes...), internalRoute, internalContactRoute), operatorRoutes...)
 	for _, d := range defs {
 		path, params := openAPIPath(d.Path)
 		item, _ := paths[path].(obj)
@@ -106,6 +107,8 @@ func (g *schemaGen) operation(d routeDef, pathNames []string) obj {
 		desc = append(desc, "Requires "+p+" (BIL-AUTH-2, BIL-AUTH-6).")
 	case d.ID == "B-I1":
 		desc = append(desc, "mTLS principal cluster.local/ns/bff/sa/bff-signup only (BIL-AUTH-3); Idempotency-Key must be charge:<tenant_id>.")
+	case d.ID == "B-I2":
+		desc = append(desc, "mTLS principal cluster.local/ns/notification/sa/notification-router only; 404 BILLING_CONTACT_NOT_FOUND when no contact email is set. Never logs the address.")
 	}
 	params := []any{}
 	for _, n := range pathNames {

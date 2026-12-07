@@ -269,6 +269,11 @@ func (Unimplemented) GetTrialAddonReport(_ context.Context, _ Caller, _ string) 
 	return TrialAddonReportFile{}, notImplemented("B-O19", "6")
 }
 
+// NotificationContact is B-I2.
+func (Unimplemented) NotificationContact(_ context.Context, _ Caller, _ string) (NotificationContact, error) {
+	return NotificationContact{}, notImplemented("B-I2", "6")
+}
+
 // AuthorizeAndCharge is B-I1.
 func (Unimplemented) AuthorizeAndCharge(_ context.Context, _ Caller, _ AuthorizeChargeRequest) (ChargeResult, error) {
 	return ChargeResult{}, notImplemented("B-I1", "6")

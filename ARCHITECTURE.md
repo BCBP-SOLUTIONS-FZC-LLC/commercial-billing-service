@@ -241,6 +241,7 @@ Routes fall into four groups with different callers and guards (LLD §5.3).
 | Group | Paths | Caller | Guards (in order, after the global chain) |
 |---|---|---|---|
 | Tenant B-P1…B-P26 | `/api/v1/tenants/:id/…` | Tenant admin UI through the gateway (CD-19 headers `x-user-id`, `x-tenant-id`, `x-tenant-roles`) | `gincommon.ProtectedMiddlewares` (RequireAuth, ContextMiddleware) → `rejectSystemCaller` (`BIL-AUTH-4`) → body limit → JSON content type → `requirePathTenant` (`x-tenant-id` = `:id`, `BIL-API-2`) → per-route `requirePermission` (`BIL-AUTH-1`, `BIL-AUTH-7`) → idempotency |
+| Internal B-I2 | `GET /api/v1/internal/tenants/:id/billing-contact` | Notification router over the mesh | `requireNotificationCaller` (principal = `NOTIFICATION_CALLER_PRINCIPAL`) → `rejectSystemCaller`; no body, no idempotency; `404 BILLING_CONTACT_NOT_FOUND` when no contact email is set |
 | Internal B-I1 | `POST /api/v1/internal/subscriptions/authorize-and-charge` | Signup BFF over the mesh | `requireBFFCaller` (SPIFFE principal from `X-Forwarded-Client-Cert` = `BFF_CALLER_PRINCIPAL`, `BIL-AUTH-3`) → `rejectSystemCaller` → idempotency |
 | Webhook B-W1 | `POST /api/v1/webhooks/:provider` | Payment provider | No identity middleware. The provider signature is the only trust (`BIL-AUTH-5`) |
 | Operator B-O1…B-O19 | `/api/v1/operator/…` | Platform operator through the operator gateway | Operator-action counter → `ProtectedMiddlewares` → `rejectSystemCaller` → `requireOperator` (`platform_operator`, `403` until `OPERATOR_PATH_LIVE`, `BIL-AUTH-2`, `BIL-AUTH-6`) → body limit → JSON content type. B-O17 additionally requires `pci_owner_reviewer`, not held by the submitter (`BIL-PROV-4`). B-O18 is registered only when `FEATURE_TRIAL_CAP_OVERRIDE=true` (`404` otherwise) |
@@ -317,9 +318,13 @@ Billing adds only the `Retry-After` header (on `409 REQUEST_IN_PROGRESS` and `50
 
 ---
 
+## Billing contact read for Notification (B-I2)
+
+Notification cannot take the billing contact from an event (HLD §9.4: events carry no personal data), so it reads it from Billing at routing time, once per `TenantPaymentPastDue` or `TenantSubscriptionCancelled`, and caches it for 300 s. `GET /api/v1/internal/tenants/:id/billing-contact` runs `requireNotificationCaller` (XFCC principal = `NOTIFICATION_CALLER_PRINCIPAL`) then `rejectSystemCaller`, reads `billing_accounts` in a tenant transaction (RLS) and returns `{name, email}`. No contact email (never set, nulled by `pii-minimisation`, or no account) is `404 BILLING_CONTACT_NOT_FOUND`, and Notification then emails the owner only. No body, no idempotency key, no event; the address is never logged. Not behind a feature flag.
+
 ## Direct paid signup (B-I1)
 
-B-I1 is the only internal route, and the only one whose caller is a service rather than a user. The Signup BFF calls it before the tenant exists in IAM, so there is no tenant to authorise against. The caller is identified by its mesh certificate.
+B-I1 and B-I2 are the internal routes, and the only ones whose callers are services rather than users (B-I2 is the billing-contact read for Notification, below). The Signup BFF calls it before the tenant exists in IAM, so there is no tenant to authorise against. The caller is identified by its mesh certificate.
 
 ```mermaid
 sequenceDiagram
@@ -893,7 +898,7 @@ Full table: LLD §9.5. Runbooks: [`docs/runbooks/`](docs/runbooks/) (27 files: a
   - Istio native sidecars for the server and the CronJobs (Istio ≥ 1.24, Kubernetes ≥ 1.30); the migrate Job runs without one;
   - the sidecar's inbound listener appends the verified client certificate to `X-Forwarded-Client-Cert` (`APPEND_FORWARD`, the sidecar default; `forwardClientCertDetails` in ProxyConfig applies to gateways only); B-I1 reads its caller from the last element. `PeerAuthentication` `STRICT` on Billing's workloads stops a plaintext caller from writing that element itself;
   - metrics scrape (`metrics.scrapeMode`): `plaintext` (default; Prometheus outside the mesh) leaves the metrics port `PERMISSIVE`, serving `/metrics` only, authorised by `metrics.monitoringCIDRs` when set or by the NetworkPolicy (monitoring namespace) alone; `mesh` keeps `STRICT` on every port and authorises by namespace;
-  - NetworkPolicy and Istio AuthorizationPolicy admit only `bff/bff-signup` on B-I1;
+  - NetworkPolicy and Istio AuthorizationPolicy admit only `bff/bff-signup` on B-I1 and only `notification/notification-router` on B-I2 (`GET`, exact path shape);
   - egress to Entitlements is allowed only on the eligibility `GET` (W-10); istiod on 15012; HTTPS to public addresses, plus `networkPolicy.awsEndpointCIDRs` (server only) for VPC interface endpoints and an optional `networkPolicy.egressGateway`;
   - CronJob and migrate pods have their own NetworkPolicies (CronJobs: DNS, istiod, Postgres, Core and RP, 443, Pushgateway, OTel; migrate: DNS and 5432);
   - the monitoring namespace may reach `/metrics`.
@@ -980,6 +985,7 @@ A service consuming `billing.events` must:
 | Card data entering Billing | SAQ A: the browser tokenises with the provider's JS; only `pm_…` tokens and provider ids reach Billing; no PAN, CVV or expiry in any table, log, event or error (`BIL-PCI-2`); ledger payloads allow-listed (`BIL-PCI-3`) |
 | Forged webhook | Signature, tolerance and `livemode` verified before anything is stored (`BIL-PAY-2`); signature-failure spike pages |
 | Trusting webhook content | Tenant from Billing's customer mapping, never metadata; state re-read with `FetchCurrent` (`BIL-PAY-3`, `BIL-PAY-4`) |
+| Spoofed B-I2 caller | Same XFCC principal rule as B-I1 against `NOTIFICATION_CALLER_PRINCIPAL`; the BFF is refused on B-I2 and Notification on B-I1; `commercial-system` refused from the raw headers (`BIL-AUTH-8`) |
 | Spoofed B-I1 caller | mTLS principal from the sidecar-set XFCC; NetworkPolicy and AuthorizationPolicy admit only `bff-signup` (`BIL-AUTH-3`) |
 | Cross-tenant access | Identity from headers only, never the body (`BIL-API-1`); `x-tenant-id` = path tenant before any query (`BIL-API-2`); `FORCE` RLS (`BIL-RLS-1`) |
 | Privilege escalation | One permission per tenant route, no implied permissions (`BIL-AUTH-7`); `platform_operator` only on operator routes (`BIL-AUTH-2`); `commercial-system` rejected inbound (`BIL-AUTH-4`) |

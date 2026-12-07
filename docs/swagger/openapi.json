@@ -705,6 +705,20 @@
         ],
         "type": "object"
       },
+      "NotificationContact": {
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "OperatorInvoiceView": {
         "properties": {
           "amount_due": {
@@ -2311,6 +2325,49 @@
           }
         },
         "summary": "B-I1 — Direct paid signup: create account and subscription, charge (Signup BFF only)",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/api/v1/internal/tenants/{id}/billing-contact": {
+      "get": {
+        "description": "mTLS principal cluster.local/ns/notification/sa/notification-router only; 404 BILLING_CONTACT_NOT_FOUND when no contact email is set. Never logs the address.",
+        "operationId": "B-I2",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationContact"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "RFC 9457 problem (§17)"
+          }
+        },
+        "summary": "B-I2 — Billing contact (name, email) for Notification's routing (Notification router only)",
         "tags": [
           "internal"
         ]

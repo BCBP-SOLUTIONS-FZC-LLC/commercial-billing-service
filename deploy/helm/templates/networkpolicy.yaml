@@ -34,6 +34,16 @@ spec:
               {{- required "networkPolicy.bffPodLabels must select the bff-signup pods" $np.bffPodLabels | toYaml | nindent 14 }}
       ports:
         - { port: {{ .Values.service.port }}, protocol: TCP }
+    # Notification router: B-I2 only (the path is enforced by AuthorizationPolicy).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.notificationNamespace }}
+          podSelector:
+            matchLabels:
+              {{- required "networkPolicy.notificationPodLabels must select the notification-router pods" $np.notificationPodLabels | toYaml | nindent 14 }}
+      ports:
+        - { port: {{ .Values.service.port }}, protocol: TCP }
     # Prometheus: metrics port only.
     - from:
         - namespaceSelector:

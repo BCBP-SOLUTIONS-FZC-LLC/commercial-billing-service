@@ -82,6 +82,7 @@ type server struct {
 }
 
 const bffPrincipal = "cluster.local/ns/bff/sa/bff-signup"
+const notificationPrincipal = "cluster.local/ns/notification/sa/notification-router"
 
 // newServer starts Billing over httptest with o, sharing the suite's database.
 func newServer(t *testing.T, o opts) *server {
@@ -101,7 +102,7 @@ func newServer(t *testing.T, o opts) *server {
 		GinConfig: ginCfg, Tenant: svc, Internal: svc, Operator: svc,
 		Idem: &httpadapter.Idempotency{Repo: pgadapter.NewIdempotencyRepository(db.App), Tx: pgadapter.NewTxRunner(db.App),
 			TTL: 72 * time.Hour, Lock: 30 * time.Second},
-		OperatorPathLive: o.operatorPathLive, DevLike: o.devLike, BFFCallerPrincipal: bffPrincipal, Disabled: o.disabled,
+		OperatorPathLive: o.operatorPathLive, DevLike: o.devLike, BFFCallerPrincipal: bffPrincipal, NotificationCallerPrincipal: notificationPrincipal, Disabled: o.disabled,
 	}
 	hook := &webhook.Handler{Providers: fakes.Registry(), Ledger: pgadapter.NewLedgerRepository(db.System),
 		Customers: pgadapter.NewSystemRepository(db.System), MaxBodyBytes: 4096}
@@ -149,6 +150,12 @@ func operator(tenant string) headers { return as(operatorID, tenant, "platform_o
 func bff(tenant string) headers {
 	return headers{"x-tenant-id": tenant, "Idempotency-Key": "charge:" + tenant,
 		"X-Forwarded-Client-Cert": "By=spiffe://cluster.local/ns/billing/sa/commercial-billing;Hash=abc;URI=spiffe://" + bffPrincipal}
+}
+
+// notification is B-I2's caller: the XFCC the sidecar sets for
+// notification/notification-router. No CD-19 identity headers.
+func notification() headers {
+	return headers{"X-Forwarded-Client-Cert": "By=spiffe://cluster.local/ns/billing/sa/commercial-billing;Hash=abc;URI=spiffe://" + notificationPrincipal}
 }
 
 func (h headers) with(k, v string) headers {

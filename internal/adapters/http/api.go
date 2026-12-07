@@ -25,6 +25,8 @@ type APIConfig struct {
 	DevLike          bool
 	// BFFCallerPrincipal is BIL-AUTH-3's allowed mTLS principal.
 	BFFCallerPrincipal string
+	// NotificationCallerPrincipal is B-I2's allowed mTLS principal.
+	NotificationCallerPrincipal string
 	// Disabled lists routes behind a feature flag that is off: they are not
 	// registered, so they answer 404 (§12 feature flags).
 	Disabled map[string]bool
@@ -42,13 +44,13 @@ type Route struct {
 }
 
 // Routes returns the catalogue in registration order: 26 tenant routes,
-// B-I1 and 19 operator routes (B-W1 is mounted by the webhook adapter).
+// B-I1, B-I2 and 19 operator routes (B-W1 is mounted by the webhook adapter).
 func Routes() []Route {
-	out := make([]Route, 0, 46)
+	out := make([]Route, 0, 47)
 	for _, r := range tenantRoutes {
 		out = append(out, r.Route)
 	}
-	out = append(out, internalRoute.Route)
+	out = append(out, internalRoute.Route, internalContactRoute.Route)
 	for _, r := range operatorRoutes {
 		out = append(out, r.Route)
 	}
@@ -98,6 +100,12 @@ func (a *APIConfig) Register(r gin.IRouter) {
 	// Internal (B-I1): mTLS principal only; no gateway identity.
 	if !a.Disabled[internalRoute.ID] {
 		a.registerInternal(r)
+	}
+
+	// Internal (B-I2): Notification's mTLS principal only.
+	if !a.Disabled[internalContactRoute.ID] {
+		r.Handle(internalContactRoute.Method, internalContactRoute.Path, requireNotificationCaller(a.NotificationCallerPrincipal),
+			rejectSystemCaller(), internalContactRoute.handler.make(a))
 	}
 
 	// Operator: identity → BIL-AUTH-4 → BIL-AUTH-2/6 → 415 → per route.

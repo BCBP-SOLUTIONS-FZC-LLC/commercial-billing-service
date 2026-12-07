@@ -278,3 +278,36 @@ func TestE2E_TrialAddonCapAndPurchase(t *testing.T) {
 		t.Fatalf("B-P20 %s", r.body)
 	}
 }
+
+// E2E-FLOW-8 — B-I2: Notification reads the billing contact (C-COM-2). 404
+// until a contact email is set; then {name, email} and nothing else; only
+// the router's principal is admitted, and the BFF is not.
+func TestE2E_NotificationReadsBillingContact(t *testing.T) {
+	s := newServer(t, defaultOpts())
+	tenant, _ := s.signup(t, "pro", 5)
+	path := "/api/v1/internal/tenants/" + tenant + "/billing-contact"
+
+	expectProblem(t, s.get(t, path, notification()), 404, "BILLING_CONTACT_NOT_FOUND")
+	expectProblem(t, s.get(t, "/api/v1/internal/tenants/"+newTenant()+"/billing-contact", notification()), 404, "BILLING_CONTACT_NOT_FOUND")
+
+	cur := s.get(t, tp(tenant, "/billing-contact"), owner(tenant))
+	expect(t, cur, http.StatusOK)
+	expect(t, s.call(t, http.MethodPut, tp(tenant, "/billing-contact"), owner(tenant), map[string]any{
+		"record_version": cur.json(t)["record_version"], "billing_contact_name": "Pat Finance", "billing_contact_email": "pat@example.com"}), http.StatusOK)
+
+	r := s.get(t, path, notification())
+	expect(t, r, http.StatusOK)
+	got := r.json(t)
+	if got["name"] != "Pat Finance" || got["email"] != "pat@example.com" || len(got) != 2 {
+		t.Fatalf("B-I2 body %s, want exactly name and email", r.body)
+	}
+
+	noCert := notification()
+	delete(noCert, "X-Forwarded-Client-Cert")
+	expectProblem(t, s.get(t, path, noCert), 403, "INSUFFICIENT_ROLE")
+	expectProblem(t, s.get(t, path, headers{"X-Forwarded-Client-Cert": bff(tenant)["X-Forwarded-Client-Cert"]}), 403, "INSUFFICIENT_ROLE")
+	expectProblem(t, s.get(t, path, owner(tenant)), 403, "INSUFFICIENT_ROLE")
+	// Notification is not admitted to B-I1.
+	expectProblem(t, s.post(t, "/api/v1/internal/subscriptions/authorize-and-charge",
+		notification().with("x-tenant-id", tenant).with("Idempotency-Key", "charge:"+tenant), chargeBody(tenant, "pro", 5)), 403, "INSUFFICIENT_ROLE")
+}
