@@ -372,6 +372,49 @@ func TestStartReconciliation_WindowTooLarge(t *testing.T) {
 	}
 }
 
+// TestGetSubscriptionDetail_ChangesError covers the error return when
+// Changes.Open fails (line 83 of operator_views.go). Uses stubSubsWithLatest
+// to avoid nil-pointer panic on Latest (which GetSubscriptionDetail calls
+// before Changes.Open).
+func TestGetSubscriptionDetail_ChangesError(t *testing.T) {
+	changesErr := errors.New("changes repo error")
+	s := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: &domain.BillingAccount{TenantID: tenantA, Provider: "manual"}}
+		s.Subs = &stubSubsWithLatest{
+			stubSubs:    stubSubs{sub: activeSub(), item: activePriceItem()},
+			latestSub:   activeSub(),
+			latestFound: true,
+		}
+		s.Prices = &stubPrices{price: activePlanPrice(), found: true}
+		s.Changes = &stubChanges{err: changesErr}
+	})
+	_, err := s.GetSubscriptionDetail(context.Background(), Caller{TenantID: tenantA}, tenantA)
+	if !errors.Is(err, changesErr) {
+		t.Fatalf("expected changes error, got %v", err)
+	}
+}
+
+// TestGetSubscriptionDetail_SchedulesError covers the error return when
+// Schedules.Latest fails (line 89 of operator_views.go).
+func TestGetSubscriptionDetail_SchedulesError(t *testing.T) {
+	schedsErr := errors.New("schedules repo error")
+	s := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: &domain.BillingAccount{TenantID: tenantA, Provider: "manual"}}
+		s.Subs = &stubSubsWithLatest{
+			stubSubs:    stubSubs{sub: activeSub(), item: activePriceItem()},
+			latestSub:   activeSub(),
+			latestFound: true,
+		}
+		s.Prices = &stubPrices{price: activePlanPrice(), found: true}
+		s.Changes = &stubChanges{found: false}
+		s.Schedules = &stubSchedules{err: schedsErr}
+	})
+	_, err := s.GetSubscriptionDetail(context.Background(), Caller{TenantID: tenantA}, tenantA)
+	if !errors.Is(err, schedsErr) {
+		t.Fatalf("expected schedules error, got %v", err)
+	}
+}
+
 // TestInt64Field covers the float64 and int branches (the int64 branch is
 // already exercised by operator_views integration tests).
 func TestInt64Field_AllBranches(t *testing.T) {

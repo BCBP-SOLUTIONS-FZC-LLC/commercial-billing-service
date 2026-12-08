@@ -186,6 +186,42 @@ func TestAsyncWalkYAMLAndSNSEventType(t *testing.T) {
 	}
 }
 
+// TestAsyncPropTypeRefAndArrayRef covers the two branches of asyncPropType that
+// asyncTypeHTML never reaches: p.Ref!="" (line 647) and array+Items.Ref (line 657).
+// asyncTypeHTML short-circuits these before calling asyncPropType, so we must
+// call asyncPropType directly.
+func TestAsyncPropTypeRefAndArrayRef(t *testing.T) {
+	// p.Ref != "" → TrimPrefix removes the schema path prefix
+	refProp := &asyncProp{Ref: "#/components/schemas/MySchema"}
+	if got := asyncPropType(refProp); got != "MySchema" {
+		t.Errorf("Ref branch: got %q, want MySchema", got)
+	}
+	// array + Items.Ref → "array<SchemaName>"
+	arrRef := &asyncProp{Type: "array", Items: &asyncProp{Ref: "#/components/schemas/Item"}}
+	if got := asyncPropType(arrRef); got != "array<Item>" {
+		t.Errorf("array<Ref> branch: got %q, want array<Item>", got)
+	}
+}
+
+// TestSwaggerHandlers verifies that the swagger-initializer.js and theme.css
+// routes return 200 (exercising SwaggerInitializerHandler and SwaggerThemeHandler).
+func TestSwaggerHandlers(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	DocsRoutes([]byte(hostileSpec))(r)
+
+	for _, path := range []string{
+		"/docs/swagger/swagger-initializer.js",
+		"/docs/swagger/index.css",
+	} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK {
+			t.Errorf("GET %s: got %d, want 200", path, w.Code)
+		}
+	}
+}
+
 // TestAsyncAPITypeHTMLBranches exercises asyncTypeHTML $ref, array<$ref> and
 // plain-type branches directly.
 func TestAsyncAPITypeHTMLBranches(t *testing.T) {
@@ -200,6 +236,93 @@ func TestAsyncAPITypeHTMLBranches(t *testing.T) {
 	strProp := &asyncProp{Type: "string", Format: "uuid"}
 	if html := asyncTypeHTML(strProp); !strings.Contains(html, "uuid") {
 		t.Errorf("plain branch: %s", html)
+	}
+}
+
+// fullCoverageSpec is a richer spec that hits all remaining uncovered rendering
+// branches: info.description, long server description (>200 chars), prod/staging
+// env colors, message.summary, property.example, and properties not in
+// PropertyOrder (the unseen-keys path in renderAsyncPropsTable).
+const fullCoverageSpec = `asyncapi: 3.0.0
+info:
+  title: "Billing Events Full"
+  version: "2.5.0"
+  description: "Comprehensive spec for coverage testing."
+servers:
+  production:
+    host: "sns.ap-south-1.amazonaws.com"
+    protocol: "sns"
+    description: "Production SNS endpoint that processes all billing domain events including plan changes, seat purchases, addon transactions, payment processing, and lifecycle transitions for the commercial billing service."
+  staging:
+    host: "sns.staging.example.com"
+    protocol: "sns"
+    description: "Staging environment"
+components:
+  messages:
+    TenantPlanChanged:
+      name: TenantPlanChanged
+      summary: "Emitted when a tenant's subscription plan changes."
+      contentType: application/json
+      bindings:
+        sns:
+          messageAttributes:
+            EventType:
+              value: TenantPlanChanged
+      payload:
+        $ref: '#/components/schemas/TenantPlanChangedPayload'
+  schemas:
+    TenantPlanChangedPayload:
+      type: object
+      required: [tenant_id, plan]
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+          description: "The tenant identifier"
+          example: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+        plan:
+          type: string
+          description: "The new plan code"
+        seats:
+          type: integer
+          example: 25
+        extra_field:
+          type: string
+`
+
+// TestAsyncAPIPageAllEnvsAndBranches exercises the production/staging env color
+// branches, the info.description rendering, long server descriptions,
+// message.summary, property examples, and unseen-keys in renderAsyncPropsTable.
+func TestAsyncAPIPageAllEnvsAndBranches(t *testing.T) {
+	spec, err := readAsyncSpec([]byte(fullCoverageSpec))
+	if err != nil {
+		t.Fatalf("parse fullCoverageSpec: %v", err)
+	}
+
+	// production env → red badge
+	var buf bytes.Buffer
+	renderAsyncPage(&buf, spec, "production")
+	out := buf.String()
+	if !strings.Contains(out, "ec4b3c") {
+		t.Error("production env color not rendered")
+	}
+	if !strings.Contains(out, "Comprehensive spec for coverage testing") {
+		t.Error("info.description not rendered")
+	}
+	if !strings.Contains(out, "summary") || !strings.Contains(out, "subscription plan changes") {
+		t.Error("message summary not rendered")
+	}
+
+	// staging env → amber badge
+	buf.Reset()
+	renderAsyncPage(&buf, spec, "staging")
+	if !strings.Contains(buf.String(), "f59e0b") {
+		t.Error("staging env color not rendered")
+	}
+
+	// Long server description (>200 chars) is truncated with …
+	if !strings.Contains(out, "…") {
+		t.Error("long server description not truncated")
 	}
 }
 

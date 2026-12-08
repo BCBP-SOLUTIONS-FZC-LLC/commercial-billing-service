@@ -173,3 +173,65 @@ func TestProviderHelperReturnsProviderNotEnabled(t *testing.T) {
 
 // Silence the unused import of port in case it was only transitively needed.
 var _ port.Logger = (*capturingLog)(nil)
+
+// TestActionsFor_PastDue covers the StatusPastDue case in actionsFor (lines
+// 212-217 of service.go): paused=false → "reactivate" action offered;
+// always includes "update_payment_method" and "cancel".
+func TestActionsFor_PastDue(t *testing.T) {
+	s := buildService()
+	sub := &domain.Subscription{Status: domain.StatusPastDue, CollectionPaused: false}
+	actions := s.actionsFor(Caller{TenantID: tenantA, Roles: []string{"tenant_owner"}}, sub, nil)
+	seen := make(map[string]bool, len(actions))
+	for _, a := range actions {
+		seen[a] = true
+	}
+	if !seen["update_payment_method"] {
+		t.Errorf("past-due: expected update_payment_method in %v", actions)
+	}
+	if !seen["cancel"] {
+		t.Errorf("past-due: expected cancel in %v", actions)
+	}
+}
+
+// TestActionsFor_PastDue_Paused covers the StatusPastDue+paused branch: when
+// collection is paused, "reactivate" is NOT offered.
+func TestActionsFor_PastDue_Paused(t *testing.T) {
+	s := buildService()
+	sub := &domain.Subscription{Status: domain.StatusPastDue, CollectionPaused: true}
+	actions := s.actionsFor(Caller{TenantID: tenantA, Roles: []string{"tenant_owner"}}, sub, nil)
+	for _, a := range actions {
+		if a == "reactivate" {
+			t.Errorf("paused past-due: reactivate must not be offered, got %v", actions)
+		}
+	}
+}
+
+// TestActionsFor_Cancelled_NotOffboarded covers the StatusCancelled case
+// (lines 218-221): non-offboarded account → "reactivate" is offered.
+func TestActionsFor_Cancelled_NotOffboarded(t *testing.T) {
+	s := buildService()
+	sub := &domain.Subscription{Status: domain.StatusCancelled}
+	acct := &domain.BillingAccount{IAMLifecycle: domain.LifecycleActive}
+	actions := s.actionsFor(Caller{TenantID: tenantA, Roles: []string{"tenant_owner"}}, sub, acct)
+	seen := make(map[string]bool, len(actions))
+	for _, a := range actions {
+		seen[a] = true
+	}
+	if !seen["reactivate"] {
+		t.Errorf("cancelled+not-offboarded: expected reactivate in %v", actions)
+	}
+}
+
+// TestActionsFor_Cancelled_Offboarded covers the else branch: an offboarded
+// account does NOT get "reactivate".
+func TestActionsFor_Cancelled_Offboarded(t *testing.T) {
+	s := buildService()
+	sub := &domain.Subscription{Status: domain.StatusCancelled}
+	acct := &domain.BillingAccount{IAMLifecycle: domain.LifecycleOffboarded}
+	actions := s.actionsFor(Caller{TenantID: tenantA, Roles: []string{"tenant_owner"}}, sub, acct)
+	for _, a := range actions {
+		if a == "reactivate" {
+			t.Errorf("offboarded: reactivate must not be offered, got %v", actions)
+		}
+	}
+}
