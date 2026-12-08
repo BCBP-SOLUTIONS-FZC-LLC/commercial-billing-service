@@ -148,3 +148,134 @@ func TestRevokeCertification_NotActive(t *testing.T) {
 		t.Fatalf("expected ErrCertificationNotActive, got %v", err)
 	}
 }
+
+// TestReviewCertification_NotPending verifies that ReviewCertification returns
+// ErrCertificationNotPending when the cert exists but its status is not
+// "pending_review" (here it is "passed").
+func TestReviewCertification_NotPending(t *testing.T) {
+	s := buildService(func(s *Service) {
+		s.Admin = &stubAdmin{
+			found: true,
+			cert:  domain.Certification{ID: "cert-2", Status: domain.CertPassed, CertifiedBy: "submitter-1"},
+		}
+	})
+	_, err := s.ReviewCertification(
+		context.Background(),
+		Caller{UserID: "reviewer-2"},
+		"cert-2",
+		ReviewRequest{Decision: "approve", Reason: "looks good"},
+	)
+	if err == nil {
+		t.Fatal("expected error when cert is not pending review, got nil")
+	}
+	var de *domain.DomainError
+	if !errors.As(err, &de) || de.Code != domain.ErrCertificationNotPending {
+		t.Fatalf("expected ErrCertificationNotPending, got %v", err)
+	}
+}
+
+// TestReviewCertification_SelfReview verifies that ReviewCertification returns
+// ErrSelfReviewNotAllowed when the reviewer is the same user who submitted the
+// certification run (BIL-PROV-4).
+func TestReviewCertification_SelfReview(t *testing.T) {
+	s := buildService(func(s *Service) {
+		s.Admin = &stubAdmin{
+			found: true,
+			cert:  domain.Certification{ID: "cert-3", Status: domain.CertPendingReview, CertifiedBy: "user-same"},
+		}
+	})
+	_, err := s.ReviewCertification(
+		context.Background(),
+		Caller{UserID: "user-same"},
+		"cert-3",
+		ReviewRequest{Decision: "approve", Reason: "self-approve attempt"},
+	)
+	if err == nil {
+		t.Fatal("expected error when submitter tries to review their own cert, got nil")
+	}
+	var de *domain.DomainError
+	if !errors.As(err, &de) || de.Code != domain.ErrSelfReviewNotAllowed {
+		t.Fatalf("expected ErrSelfReviewNotAllowed, got %v", err)
+	}
+}
+
+// stubAdminReviewError embeds stubAdmin but overrides ReviewCertification to
+// return an error, while Certification itself succeeds.
+type stubAdminReviewError struct {
+	*stubAdmin
+	reviewErr error
+}
+
+func (s *stubAdminReviewError) ReviewCertification(_ context.Context, _ string, _ domain.CertificationStatus, _, _ string, _ time.Time) (domain.Certification, error) {
+	return domain.Certification{}, s.reviewErr
+}
+
+// TestReviewCertification_UpdateError verifies that ReviewCertification
+// propagates the error returned by Admin.ReviewCertification (the update step)
+// even when the cert is found and all pre-checks pass.
+func TestReviewCertification_UpdateError(t *testing.T) {
+	updateErr := errors.New("db write failed")
+	base := &stubAdmin{
+		found: true,
+		cert:  domain.Certification{ID: "cert-4", Status: domain.CertPendingReview, CertifiedBy: "submitter-2"},
+	}
+	s := buildService(func(s *Service) {
+		s.Admin = &stubAdminReviewError{stubAdmin: base, reviewErr: updateErr}
+	})
+	_, err := s.ReviewCertification(
+		context.Background(),
+		Caller{UserID: "reviewer-3"},
+		"cert-4",
+		ReviewRequest{Decision: "approve", Reason: "db will fail"},
+	)
+	if err == nil {
+		t.Fatal("expected error when Admin.ReviewCertification returns error, got nil")
+	}
+	if !errors.Is(err, updateErr) {
+		t.Fatalf("expected db write error to propagate, got %v", err)
+	}
+}
+
+// TestRevokeCertification_NotFound verifies that RevokeCertification returns
+// ErrCertificationNotFound when no cert with the given id exists.
+func TestRevokeCertification_NotFound(t *testing.T) {
+	s := buildService(func(s *Service) {
+		s.Admin = &stubAdmin{found: false}
+	})
+	_, err := s.RevokeCertification(
+		context.Background(),
+		Caller{UserID: "op-5"},
+		"cert-id-missing",
+		OperatorReason{Reason: "no such cert"},
+	)
+	if err == nil {
+		t.Fatal("expected error when certification not found, got nil")
+	}
+	var de *domain.DomainError
+	if !errors.As(err, &de) || de.Code != domain.ErrCertificationNotFound {
+		t.Fatalf("expected ErrCertificationNotFound, got %v", err)
+	}
+}
+
+// TestReplayWebhookEvent_EventNotFound verifies that ReplayWebhookEvent returns
+// ErrLedgerEventNotFound when Admin.ReplayLedger reports found=false (the ledger
+// has no matching entry for the given provider event ID).
+func TestReplayWebhookEvent_EventNotFound(t *testing.T) {
+	s := buildService(func(s *Service) {
+		s.Admin = &stubAdmin{found: false}
+	})
+	err := s.ReplayWebhookEvent(
+		context.Background(),
+		Caller{UserID: "op-6"},
+		"stripe",
+		"evt_not_in_ledger",
+		OperatorReason{Reason: "reprocess"},
+	)
+	if err == nil {
+		t.Fatal("expected error when ledger event not found, got nil")
+	}
+	var de *domain.DomainError
+	if !errors.As(err, &de) || de.Code != domain.ErrLedgerEventNotFound {
+		t.Fatalf("expected ErrLedgerEventNotFound, got %v", err)
+	}
+}
