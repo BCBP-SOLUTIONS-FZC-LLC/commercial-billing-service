@@ -164,6 +164,26 @@ func TestInFlight_AddonsListError(t *testing.T) {
 	}
 }
 
+// TestInFlight_SeatPurchaseFoundThenAddonsError covers lines 113-116 (3 stmts):
+// when SeatPurchases.Open returns found=true, the else-if body builds the
+// PurchaseView; then Addons.List fails propagating the error.
+func TestInFlight_SeatPurchaseFoundThenAddonsError(t *testing.T) {
+	addonsErr := errors.New("addons after seat found")
+	s := newSubViewService(func(s *Service) {
+		s.Changes = &stubChanges{found: false}
+		s.Schedules = &stubSchedules{found: false}
+		s.SeatPurchases = &stubSeatPurchases{
+			purchase: domain.SeatPurchase{PurchaseID: "sp_1", BillingSubscriptionID: "sub_1", Status: domain.PurchasePendingPayment},
+			found:    true,
+		}
+		s.Addons = &stubAddons{err: addonsErr}
+	})
+	_, err := s.subscriptionView(context.Background(), Caller{}, subViewSub(), nil)
+	if !errors.Is(err, addonsErr) {
+		t.Fatalf("expected addons error after seat found, got %v", err)
+	}
+}
+
 // TestSubscriptionView_LockError covers the inFlight lock-error path: when
 // Lock.LockTenant fails inside inFlight (called from subscriptionView), the
 // error is propagated. Must get past Subs.Item and Prices.Get first.
