@@ -24,6 +24,7 @@ func (c *captureLogger) Error(m string, f map[string]any) { c.put("error", m, f)
 func TestRedactingLoggerGoldenLines(t *testing.T) {
 	c := &captureLogger{}
 	log := RedactingLogger(c, "env-salt")
+	log.Debug("debug-line", map[string]any{"tenant_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"})
 	log.Info("webhook received", map[string]any{
 		"stripe_signature": "t=1,v1=abcdef", "Stripe-Signature": "t=1,v1=abcdef", "webhook_secret": "whsec_123",
 		"provider_key": "sk_live_51Hxyz", "note": "rk_test_abc", "client_secret": "pi_3Ab_secret_Xy",

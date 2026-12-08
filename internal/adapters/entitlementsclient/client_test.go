@@ -10,6 +10,25 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/domain"
 )
 
+// TestServiceTokenTransport_RoundTrip verifies that when a service token is
+// set, the x-service-token header is added to every outbound request.
+func TestServiceTokenTransport_RoundTrip(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("x-service-token")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"limits":{"llm_token_quota_monthly":{"value":1000000}}}`))
+	}))
+	t.Cleanup(srv.Close)
+	_, err := New(srv.URL, time.Second, "my-local-dev-token").TokenQuota(context.Background(), "t")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != "my-local-dev-token" {
+		t.Errorf("x-service-token header: got %q, want %q", got, "my-local-dev-token")
+	}
+}
+
 func serve(t *testing.T, status int, body string) string {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
