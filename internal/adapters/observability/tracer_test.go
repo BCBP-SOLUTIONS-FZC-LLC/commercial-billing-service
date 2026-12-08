@@ -108,3 +108,16 @@ func TestOutboundClient(t *testing.T) {
 		t.Fatalf("spans %+v", s)
 	}
 }
+
+// TestStartLinked_EmptyTraceID covers the traceLinkRef early-return path
+// (line 68 of tracer.go): when TraceLink has an empty TraceID, traceLinkRef
+// returns false and no span link is added. StartLinked still creates a span.
+func TestStartLinked_EmptyTraceID(t *testing.T) {
+	exp := spans(t)
+	tr := observability.NewTracer("commercial-billing")
+	_, end := tr.StartLinked(context.Background(), "billing.consume.empty", port.TraceLink{TraceID: "", MessageID: "msg-1"})
+	end(nil)
+	if n := len(exp.GetSpans()[0].Links); n != 0 {
+		t.Errorf("empty TraceID: expected 0 links, got %d", n)
+	}
+}

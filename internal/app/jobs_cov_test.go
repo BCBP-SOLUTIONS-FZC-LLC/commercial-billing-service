@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/app/port"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/domain"
@@ -170,5 +171,67 @@ func TestRunLifecycleFollowUps_NoFollowUps_Jobs(t *testing.T) {
 	n, err := s.RunLifecycleFollowUps(context.Background(), 100)
 	if err != nil || n != 0 {
 		t.Fatalf("RunLifecycleFollowUps: n=%d err=%v", n, err)
+	}
+}
+
+// splitReportsActivity lets TrialAddonReportExists succeed (exists=false) while
+// making TrialAddonActivity return an error — isolating line 27 in trial_report.go.
+type splitReportsActivity struct {
+	stubReports
+	activityErr error
+}
+
+func (s *splitReportsActivity) TrialAddonReportExists(_ context.Context, _ time.Time) (bool, error) {
+	return false, nil // report does not exist: proceed
+}
+
+func (s *splitReportsActivity) TrialAddonActivity(_ context.Context, _, _ time.Time) ([]domain.TrialAddonReportRow, error) {
+	return nil, s.activityErr
+}
+
+// TestRunTrialAddonReport_ActivityError covers line 27 of trial_report.go:
+// when Reports.TrialAddonActivity returns a repo error (after exists=false),
+// RunTrialAddonReport propagates it.
+func TestRunTrialAddonReport_ActivityError(t *testing.T) {
+	actErr := errors.New("activity repo error")
+	s := buildService(func(s *Service) {
+		s.Reports = &splitReportsActivity{activityErr: actErr}
+	})
+	_, err := s.RunTrialAddonReport(context.Background())
+	if !errors.Is(err, actErr) {
+		t.Fatalf("expected activity error, got %v", err)
+	}
+}
+
+// splitReportsSave lets TrialAddonReportExists and TrialAddonActivity succeed
+// but makes SaveTrialAddonReport return an error — covering line 45.
+type splitReportsSave struct {
+	stubReports
+	saveErr error
+}
+
+func (s *splitReportsSave) TrialAddonReportExists(_ context.Context, _ time.Time) (bool, error) {
+	return false, nil
+}
+
+func (s *splitReportsSave) TrialAddonActivity(_ context.Context, _, _ time.Time) ([]domain.TrialAddonReportRow, error) {
+	return nil, nil // empty rows, no error
+}
+
+func (s *splitReportsSave) SaveTrialAddonReport(_ context.Context, _ domain.TrialAddonReport) (bool, error) {
+	return false, s.saveErr
+}
+
+// TestRunTrialAddonReport_SaveError covers line 45 of trial_report.go:
+// when Reports.SaveTrialAddonReport returns an error inside the SysTx block,
+// RunTrialAddonReport propagates it.
+func TestRunTrialAddonReport_SaveError(t *testing.T) {
+	saveErr := errors.New("save report error")
+	s := buildService(func(s *Service) {
+		s.Reports = &splitReportsSave{saveErr: saveErr}
+	})
+	_, err := s.RunTrialAddonReport(context.Background())
+	if !errors.Is(err, saveErr) {
+		t.Fatalf("expected save error, got %v", err)
 	}
 }

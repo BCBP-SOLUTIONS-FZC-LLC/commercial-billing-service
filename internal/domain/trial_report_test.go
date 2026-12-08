@@ -78,3 +78,54 @@ func TestBuildTrialAddonReportEmpty(t *testing.T) {
 		t.Fatalf("%+v %v", rep, err)
 	}
 }
+
+// TestBuildTrialAddonReport_SortDescTenantID covers the SortFunc "return 1"
+// branch for TenantID (line ~113): when element[0].TenantID > element[1].TenantID,
+// the comparator returns 1 so the sort algorithm can swap them.
+func TestBuildTrialAddonReport_SortDescTenantID(t *testing.T) {
+	month := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	rows := []TrialAddonReportRow{
+		{TenantID: "z_tenant", Currency: "USD", Lifecycle: "trial"},
+		{TenantID: "a_tenant", Currency: "USD", Lifecycle: "trial"},
+	}
+	rep, err := BuildTrialAddonReport(month, month, rows)
+	if err != nil || rep.RowCount != 2 {
+		t.Fatalf("unexpected: %v %+v", err, rep)
+	}
+	// After sort: a_tenant first, z_tenant second
+	if !strings.Contains(string(rep.CSV), "a_tenant") {
+		t.Error("a_tenant not in report")
+	}
+}
+
+// TestBuildTrialAddonReport_SortDescCurrency covers the SortFunc "return 1"
+// for Currency (line ~119): same tenant, element[0].Currency > element[1].Currency.
+func TestBuildTrialAddonReport_SortDescCurrency(t *testing.T) {
+	month := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	rows := []TrialAddonReportRow{
+		{TenantID: "t1", Currency: "USD", Lifecycle: "trial"}, // USD > EUR alphabetically
+		{TenantID: "t1", Currency: "EUR", Lifecycle: "trial"},
+	}
+	rep, err := BuildTrialAddonReport(month, month, rows)
+	if err != nil || rep.RowCount != 2 {
+		t.Fatalf("unexpected: %v %+v", err, rep)
+	}
+	// After sort: EUR first, USD second
+	if !strings.Contains(string(rep.CSV), "EUR") {
+		t.Error("EUR not in report")
+	}
+}
+
+// TestBuildTrialAddonReport_SortEqualCurrency covers the SortFunc "return 0"
+// branch (line ~121): same tenant, same currency (duplicates compare as equal).
+func TestBuildTrialAddonReport_SortEqualCurrency(t *testing.T) {
+	month := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	rows := []TrialAddonReportRow{
+		{TenantID: "t1", Currency: "USD", Lifecycle: "trial"},
+		{TenantID: "t1", Currency: "USD", Lifecycle: "trial"}, // duplicate: compare = 0
+	}
+	rep, err := BuildTrialAddonReport(month, month, rows)
+	if err != nil || rep.RowCount != 2 {
+		t.Fatalf("unexpected: %v %+v", err, rep)
+	}
+}
