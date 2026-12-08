@@ -238,3 +238,27 @@ func TestTrialAccountSuspensionNotApplied(t *testing.T) {
 		t.Fatalf("with a live subscription the suspension applies: %s", acc2.acct.IAMLifecycle)
 	}
 }
+
+// TestCheckLapse_NilSubs covers the early-return branch of checkLapse when
+// the consumer has no Subs repo (no subscription to check).
+func TestCheckLapse_NilSubs(t *testing.T) {
+	c := &LifecycleConsumer{} // Subs is nil
+	if err := c.checkLapse(context.Background(), ev("e1", EventTenantSuspended, now)); err != nil {
+		t.Fatalf("checkLapse with nil Subs: %v", err)
+	}
+}
+
+// TestCheckLapse_LiveNonCancelledLogsWarning covers the branch that logs a
+// SEV-3 warning when IAM suspends a tenant whose Billing subscription is
+// still active (status != cancelled).
+func TestCheckLapse_LiveNonCancelledLogsWarning(t *testing.T) {
+	log := &capturingLog{}
+	liveSub := &domain.Subscription{BillingSubscriptionID: "s1", TenantID: tenantA, Status: domain.StatusActive}
+	c := &LifecycleConsumer{Subs: &fakeSubs{sub: liveSub}, Log: log}
+	if err := c.checkLapse(context.Background(), ev("e1", EventTenantSuspended, now)); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(log.msgs) == 0 {
+		t.Error("expected SEV-3 warning logged for non-cancelled subscription")
+	}
+}

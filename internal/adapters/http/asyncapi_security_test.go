@@ -203,6 +203,24 @@ func TestAsyncAPITypeHTMLBranches(t *testing.T) {
 	}
 }
 
+// TestReadAsyncSpecError covers the error path of readAsyncSpec: invalid YAML
+// returns a parse error.
+func TestReadAsyncSpecError(t *testing.T) {
+	_, err := readAsyncSpec([]byte("{unclosed: [invalid"))
+	if err == nil {
+		t.Error("expected error for invalid YAML, got nil")
+	}
+}
+
+// TestAsyncPropTypeArrayEmptyItems covers the case where array Items has
+// neither Type nor Ref set — returns "array" with no item type annotation.
+func TestAsyncPropTypeArrayEmptyItems(t *testing.T) {
+	p := &asyncProp{Type: "array", Items: &asyncProp{}}
+	if got := asyncPropType(p); got != "array" {
+		t.Errorf("array+empty-items: got %q, want \"array\"", got)
+	}
+}
+
 // TestAsyncPropTypeArrayScalar covers the array<scalar> branch of asyncPropType
 // (p.Type=="array" && Items.Type!="") which requires a spec with inline array
 // item types rather than $ref items.

@@ -750,6 +750,20 @@ func TestSubscriptionHistory_HistoryRepoError(t *testing.T) {
 	}
 }
 
+// TestNotificationContact_DBError covers the first error branch in
+// NotificationContact: when accounts.Get returns a non-ErrSubscriptionNotFound
+// error (e.g. a DB error), it is propagated to the caller.
+func TestNotificationContact_DBError(t *testing.T) {
+	dbErr := errors.New("db pool error")
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: &domain.BillingAccount{}, err: dbErr}
+	})
+	_, err := svc.NotificationContact(context.Background(), Caller{}, tenantA)
+	if !errors.Is(err, dbErr) {
+		t.Fatalf("expected db error propagated, got %v", err)
+	}
+}
+
 // B-I2: NotificationContact
 
 func TestNotificationContact(t *testing.T) {
