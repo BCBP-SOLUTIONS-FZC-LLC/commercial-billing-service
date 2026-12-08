@@ -156,11 +156,12 @@ type Config struct {
 	IdempotencyTTL       time.Duration
 
 	// Outbound HTTP dependencies.
-	CoreBaseURL         string
-	CoreTimeout         time.Duration
-	RPBaseURL           string
-	RPTimeout           time.Duration
-	EntitlementsBaseURL string
+	CoreBaseURL              string
+	CoreTimeout              time.Duration
+	RPBaseURL                string
+	RPTimeout                time.Duration
+	EntitlementsBaseURL      string
+	EntitlementsServiceToken string // local dev only — bypasses mTLS on Entitlements internal endpoint
 	// PushgatewayURL is where each CronJob pushes its run metric (§13.2);
 	// empty → the outcome is only logged (rev 0.37).
 	PushgatewayURL      string
@@ -378,6 +379,7 @@ func LoadFromFor(getenv func(string) string, b Binary) (Config, []Problem) {
 	c.RPBaseURL = l.requiredURL("RP_BASE_URL", false)
 	c.RPTimeout = time.Duration(l.intIn("RP_TIMEOUT_MS", 30000, 5000, 60000)) * time.Millisecond
 	c.EntitlementsBaseURL = l.requiredURL("ENTITLEMENTS_BASE_URL", false)
+	c.EntitlementsServiceToken = l.str("ENTITLEMENTS_SERVICE_TOKEN", "")
 	c.PushgatewayURL = l.optionalURL("PUSHGATEWAY_URL")
 	c.EntitlementsTimeout = time.Duration(l.intIn("ENTITLEMENTS_TIMEOUT_MS", 1000, 300, 5000)) * time.Millisecond
 

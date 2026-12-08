@@ -77,7 +77,7 @@ func NewService(cfg config.Config, reg *provider.Registry, appPool, sysPool *pgc
 		Providers:    reg,
 		Core:         iamclient.NewCore(cfg.CoreBaseURL, cfg.CoreTimeout),
 		RP:           iamclient.NewRealmProvisioner(cfg.RPBaseURL, cfg.RPTimeout),
-		Entitlements: entitlementsclient.New(cfg.EntitlementsBaseURL, cfg.EntitlementsTimeout),
+		Entitlements: entitlementsclient.New(cfg.EntitlementsBaseURL, cfg.EntitlementsTimeout, cfg.EntitlementsServiceToken),
 		Events:       events, Audit: auditW, Log: log,
 		Settings: app.Settings{
 			DefaultCurrency: cfg.DefaultCurrency, NewAccountProvider: cfg.DefaultPaymentProvider, CheckoutTTL: cfg.CheckoutTTL,
