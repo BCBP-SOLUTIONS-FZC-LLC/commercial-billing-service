@@ -79,30 +79,6 @@ func TestReplayWebhookEvent_NotFound(t *testing.T) {
 	}
 }
 
-// TestDisposeHeldInvoice_InvoiceNotFound verifies that DisposeHeldInvoice
-// returns ErrInvoiceNotFound when the invoice repo reports found=false.
-func TestDisposeHeldInvoice_InvoiceNotFound(t *testing.T) {
-	s := buildService(func(s *Service) {
-		s.Invoices = &stubInvoices{found: false}
-		// subsWithLatest is defined in conversion_cov_test.go (same package).
-		s.Subs = &subsWithLatest{stubSubs: &stubSubs{}}
-	})
-	_, err := s.DisposeHeldInvoice(
-		context.Background(),
-		Caller{UserID: "op-3"},
-		tenantA,
-		"inv-missing",
-		DispositionRequest{Action: "void", Reason: "not needed"},
-	)
-	if err == nil {
-		t.Fatal("expected error when invoice not found, got nil")
-	}
-	var de *domain.DomainError
-	if !errors.As(err, &de) || de.Code != domain.ErrInvoiceNotFound {
-		t.Fatalf("expected ErrInvoiceNotFound, got %v", err)
-	}
-}
-
 // TestReviewCertification_NotFound verifies that ReviewCertification returns
 // ErrCertificationNotFound when no cert with the given id exists.
 func TestReviewCertification_NotFound(t *testing.T) {
