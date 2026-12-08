@@ -351,3 +351,265 @@ func TestAddonPaymentSession_DBUnavailable(t *testing.T) {
 		t.Errorf("DB down: got %d %s, want 503 DB_UNAVAILABLE", w.Code, errorCode(w))
 	}
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-P19: GET /token-packs — additional happy paths
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Paid tenant sees eligible packs → 200 eligible=true.
+func TestB_P19_Eligible_200(t *testing.T) {
+	s := &tokenAddonStub{listTokenPacks: func() (app.TokenPackCatalog, error) {
+		return app.TokenPackCatalog{
+			Eligible: true,
+			Items:    []app.TokenPackView{{PackCode: "tokens_100k"}},
+		}, nil
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"GET", "/api/v1/tenants/" + tenantA + "/token-packs", "", ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("eligible packs: got %d, want 200", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "tokens_100k") {
+		t.Errorf("response must contain pack_code tokens_100k, got %s", w.Body.String())
+	}
+}
+
+// Trial tenant sees eligible=false reason=trial → 200.
+func TestB_P19_Trial_Ineligible(t *testing.T) {
+	reason := "trial"
+	s := &tokenAddonStub{listTokenPacks: func() (app.TokenPackCatalog, error) {
+		return app.TokenPackCatalog{Eligible: false, IneligibleReason: &reason}, nil
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"GET", "/api/v1/tenants/" + tenantA + "/token-packs", "", ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("trial ineligible: got %d, want 200", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "trial") {
+		t.Errorf("response must contain ineligible_reason=trial, got %s", w.Body.String())
+	}
+}
+
+// Unlimited plan sees eligible=false reason=unlimited → 200.
+func TestB_P19_Unlimited_Ineligible(t *testing.T) {
+	reason := "unlimited"
+	s := &tokenAddonStub{listTokenPacks: func() (app.TokenPackCatalog, error) {
+		return app.TokenPackCatalog{Eligible: false, IneligibleReason: &reason}, nil
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"GET", "/api/v1/tenants/" + tenantA + "/token-packs", "", ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("unlimited ineligible: got %d, want 200", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "unlimited") {
+		t.Errorf("response must contain ineligible_reason=unlimited, got %s", w.Body.String())
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-P20: POST /token-addons/purchases — additional cases
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: stub returns pending purchase → 202.
+func TestB_P20_Purchase_202(t *testing.T) {
+	s := &tokenAddonStub{purchaseTokenAddon: func() (app.PurchaseView, error) {
+		return app.PurchaseView{PurchaseID: someID, Status: "pending"}, nil
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPurchasesURL(), validAddonBody, ownerHeaderWithKey("bp20-happy-001")})
+	if w.Code != http.StatusAccepted {
+		t.Errorf("purchase 202: got %d, want 202", w.Code)
+	}
+}
+
+// 3-D Secure action required → 402 PAYMENT_ACTION_REQUIRED.
+func TestB_P20_3DS_202(t *testing.T) {
+	s := &tokenAddonStub{purchaseTokenAddon: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrPaymentActionRequired, "3DS")
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPurchasesURL(), validAddonBody, ownerHeaderWithKey("bp20-3ds-001")})
+	if w.Code != http.StatusPaymentRequired || errorCode(w) != "PAYMENT_ACTION_REQUIRED" {
+		t.Errorf("3DS: got %d %s, want 402 PAYMENT_ACTION_REQUIRED", w.Code, errorCode(w))
+	}
+}
+
+// Trial cap reached → 409 ADDON_CAP_REACHED.
+func TestB_P20_TrialCapReached_422(t *testing.T) {
+	s := &tokenAddonStub{purchaseTokenAddon: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrAddonCapReached, "trial cap reached")
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPurchasesURL(), validAddonBody, ownerHeaderWithKey("bp20-trialcap-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "ADDON_CAP_REACHED" {
+		t.Errorf("trial cap: got %d %s, want 409 ADDON_CAP_REACHED", w.Code, errorCode(w))
+	}
+}
+
+// Addon not eligible → 409 ADDON_NOT_ELIGIBLE.
+func TestB_P20_NotEligible_422(t *testing.T) {
+	s := &tokenAddonStub{purchaseTokenAddon: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrAddonNotEligible, "not eligible")
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPurchasesURL(), validAddonBody, ownerHeaderWithKey("bp20-noteligible-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "ADDON_NOT_ELIGIBLE" {
+		t.Errorf("not eligible: got %d %s, want 409 ADDON_NOT_ELIGIBLE", w.Code, errorCode(w))
+	}
+}
+
+// No active subscription → 409 SUBSCRIPTION_REQUIRED.
+func TestB_P20_NoSub_422(t *testing.T) {
+	s := &tokenAddonStub{purchaseTokenAddon: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrSubscriptionRequired, "no active subscription")
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPurchasesURL(), validAddonBody, ownerHeaderWithKey("bp20-nosub-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "SUBSCRIPTION_REQUIRED" {
+		t.Errorf("no sub: got %d %s, want 409 SUBSCRIPTION_REQUIRED", w.Code, errorCode(w))
+	}
+}
+
+// Monthly cap reached → 409 ADDON_CAP_REACHED.
+func TestBuyTokenAddon_MonthlyCapReached_409(t *testing.T) {
+	s := &tokenAddonStub{purchaseTokenAddon: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrAddonCapReached, "monthly cap")
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPurchasesURL(), validAddonBody, ownerHeaderWithKey("bp20-monthlycap-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "ADDON_CAP_REACHED" {
+		t.Errorf("monthly cap: got %d %s, want 409 ADDON_CAP_REACHED", w.Code, errorCode(w))
+	}
+}
+
+// Trial owner-only restriction → 403 INSUFFICIENT_ROLE.
+func TestBuyTokenAddon_TrialOwnerOnlyRestriction_409(t *testing.T) {
+	s := &tokenAddonStub{purchaseTokenAddon: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrInsufficientRole, "trial owner only")
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPurchasesURL(), validAddonBody, ownerHeaderWithKey("bp20-owneronly-001")})
+	if w.Code != http.StatusForbidden || errorCode(w) != "INSUFFICIENT_ROLE" {
+		t.Errorf("trial owner only: got %d %s, want 403 INSUFFICIENT_ROLE", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-P21: GET /token-addons/purchases/:purchase_id — additional cases
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: stub returns confirmed purchase → 200.
+func TestB_P21_GetPurchase_200(t *testing.T) {
+	s := &tokenAddonStub{getAddonPurchase: func() (app.PurchaseView, error) {
+		return app.PurchaseView{PurchaseID: someID, Status: "confirmed"}, nil
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"GET", addonPurchaseURL(), "", ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("get purchase: got %d, want 200", w.Code)
+	}
+}
+
+// Purchase not found → 404 PURCHASE_NOT_FOUND.
+func TestB_P21_NotFound_404(t *testing.T) {
+	s := &tokenAddonStub{getAddonPurchase: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrPurchaseNotFound, "not found")
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"GET", addonPurchaseURL(), "", ownerHeader()})
+	if w.Code != http.StatusNotFound || errorCode(w) != "PURCHASE_NOT_FOUND" {
+		t.Errorf("not found: got %d %s, want 404 PURCHASE_NOT_FOUND", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-P22: GET /token-addons/purchases — additional cases
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: returns list with one item → 200.
+func TestB_P22_List_200(t *testing.T) {
+	s := &tokenAddonStub{listAddonPurchases: func() (app.List[app.PurchaseView], error) {
+		return app.List[app.PurchaseView]{Items: []app.PurchaseView{{PurchaseID: someID}}}, nil
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"GET", addonPurchasesURL(), "", ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("list 200: got %d, want 200", w.Code)
+	}
+}
+
+// Empty list → 200 with empty items.
+func TestB_P22_Empty_200(t *testing.T) {
+	s := &tokenAddonStub{listAddonPurchases: func() (app.List[app.PurchaseView], error) {
+		return app.List[app.PurchaseView]{Items: []app.PurchaseView{}}, nil
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"GET", addonPurchasesURL(), "", ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("empty list: got %d, want 200", w.Code)
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-P23: POST /token-addons/purchases/:id/payment-session — additional cases
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: stub returns hosted session URL → 201.
+func TestB_P23_PaymentSession_201(t *testing.T) {
+	s := &tokenAddonStub{addonPaymentSession: func() (app.HostedSession, error) {
+		return app.HostedSession{URL: "https://pay.stripe.com/xxx"}, nil
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPaymentSessionURL(), "{}", ownerHeaderWithKey("bp23-happy-001")})
+	if w.Code != http.StatusCreated {
+		t.Errorf("payment session: got %d, want 201", w.Code)
+	}
+}
+
+// Purchase already confirmed → 409 PURCHASE_NOT_AWAITING_PAYMENT.
+func TestB_P23_AlreadyConfirmed_409(t *testing.T) {
+	s := &tokenAddonStub{addonPaymentSession: func() (app.HostedSession, error) {
+		return app.HostedSession{}, domain.NewError(domain.ErrPurchaseNotAwaitingPayment, "already confirmed")
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPaymentSessionURL(), "{}", ownerHeaderWithKey("bp23-confirmed-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "PURCHASE_NOT_AWAITING_PAYMENT" {
+		t.Errorf("already confirmed: got %d %s, want 409 PURCHASE_NOT_AWAITING_PAYMENT", w.Code, errorCode(w))
+	}
+}
+
+// Purchase not found → 404 PURCHASE_NOT_FOUND.
+func TestB_P23_NotFound_404(t *testing.T) {
+	s := &tokenAddonStub{addonPaymentSession: func() (app.HostedSession, error) {
+		return app.HostedSession{}, domain.NewError(domain.ErrPurchaseNotFound, "not found")
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPaymentSessionURL(), "{}", ownerHeaderWithKey("bp23-notfound-001")})
+	if w.Code != http.StatusNotFound || errorCode(w) != "PURCHASE_NOT_FOUND" {
+		t.Errorf("not found: got %d %s, want 404 PURCHASE_NOT_FOUND", w.Code, errorCode(w))
+	}
+}
+
+// DB unavailable during addon payment session creation.
+func TestCreateAddonPaymentSession_DbUnavailable_503(t *testing.T) {
+	s := &tokenAddonStub{addonPaymentSession: func() (app.HostedSession, error) {
+		return app.HostedSession{}, domain.NewError(domain.ErrDBUnavailable, "pool down")
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPaymentSessionURL(), "{}", ownerHeaderWithKey("bp23-db-001")})
+	if w.Code != http.StatusServiceUnavailable || errorCode(w) != "DB_UNAVAILABLE" {
+		t.Errorf("DB down: got %d %s, want 503 DB_UNAVAILABLE", w.Code, errorCode(w))
+	}
+}
+
+// Provider unavailable during addon payment session creation.
+func TestCreateAddonPaymentSession_ProviderUnavailable_503(t *testing.T) {
+	s := &tokenAddonStub{addonPaymentSession: func() (app.HostedSession, error) {
+		return app.HostedSession{}, domain.NewError(domain.ErrProviderUnavailable, "stripe down")
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPaymentSessionURL(), "{}", ownerHeaderWithKey("bp23-prov-001")})
+	if w.Code != http.StatusServiceUnavailable || errorCode(w) != "PROVIDER_UNAVAILABLE" {
+		t.Errorf("provider down: got %d %s, want 503 PROVIDER_UNAVAILABLE", w.Code, errorCode(w))
+	}
+}

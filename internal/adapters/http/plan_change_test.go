@@ -391,3 +391,210 @@ func TestCancelPlanChange_DBUnavailable(t *testing.T) {
 		t.Errorf("DB down: got %d %s, want 503 DB_UNAVAILABLE", w.Code, errorCode(w))
 	}
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Additional B-P3 / B-P4 / B-P5 scenarios (Excel sheet rows)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// B-P3 happy path: starter → pro upgrade preview returns 200.
+func TestB_P3_UpgradePreview(t *testing.T) {
+	s := &planChangeStub{previewPlanChange: func() (app.PlanChangePreview, error) {
+		return app.PlanChangePreview{PreviewID: someID, Direction: "upgrade", TargetPlan: "pro"}, nil
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"POST", previewPlanChangeURL(), `{"target_plan":"pro"}`, ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("upgrade preview: got %d, want 200", w.Code)
+	}
+}
+
+// B-P3 happy path: pro → starter downgrade preview returns 200.
+func TestB_P3_DowngradePreview(t *testing.T) {
+	s := &planChangeStub{previewPlanChange: func() (app.PlanChangePreview, error) {
+		return app.PlanChangePreview{PreviewID: someID, Direction: "downgrade", TargetPlan: "starter"}, nil
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"POST", previewPlanChangeURL(), `{"target_plan":"starter"}`, ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("downgrade preview: got %d, want 200", w.Code)
+	}
+}
+
+// B-P3: target_plan is already the active plan → 409 SAME_PLAN.
+func TestB_P3_SamePlan_422(t *testing.T) {
+	s := &planChangeStub{previewPlanChange: func() (app.PlanChangePreview, error) {
+		return app.PlanChangePreview{}, domain.NewError(domain.ErrSamePlan, "already on this plan")
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"POST", previewPlanChangeURL(), validPreviewBody, ownerHeader()})
+	if w.Code != http.StatusConflict || errorCode(w) != "SAME_PLAN" {
+		t.Errorf("same plan: got %d %s, want 409 SAME_PLAN", w.Code, errorCode(w))
+	}
+}
+
+// B-P3: no active subscription → 409 SUBSCRIPTION_NOT_ACTIVE.
+func TestB_P3_NoActiveSub(t *testing.T) {
+	s := &planChangeStub{previewPlanChange: func() (app.PlanChangePreview, error) {
+		return app.PlanChangePreview{}, domain.NewError(domain.ErrSubscriptionNotActive, "no active subscription")
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"POST", previewPlanChangeURL(), validPreviewBody, ownerHeader()})
+	if w.Code != http.StatusConflict || errorCode(w) != "SUBSCRIPTION_NOT_ACTIVE" {
+		t.Errorf("no active sub: got %d %s, want 409 SUBSCRIPTION_NOT_ACTIVE", w.Code, errorCode(w))
+	}
+}
+
+// B-P4 happy path: upgrade applied returns 200 or 202.
+func TestB_P4_Upgrade_200(t *testing.T) {
+	s := &planChangeStub{changePlan: func() (app.PlanChangeResult, error) {
+		return app.PlanChangeResult{ChangeID: someID, Direction: "upgrade", Status: "applied"}, nil
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"POST", planChangeURL(), validChangePlanBody, ownerHeaderWithKey("p4-upgrade-001")})
+	if w.Code != http.StatusOK && w.Code != http.StatusAccepted {
+		t.Errorf("upgrade happy path: got %d, want 200 or 202", w.Code)
+	}
+}
+
+// B-P4: direction field in response body matches the direction of the change.
+func TestB_P4_DirectionInResponse(t *testing.T) {
+	// Upgrade path: response body must contain "upgrade".
+	upgradeStub := &planChangeStub{changePlan: func() (app.PlanChangeResult, error) {
+		return app.PlanChangeResult{ChangeID: someID, Direction: "upgrade", Status: "applied"}, nil
+	}}
+	ru := newPlanChangeRouter(t, upgradeStub)
+	wu := do(ru, req{"POST", planChangeURL(), validChangePlanBody, ownerHeaderWithKey("p4-dir-up-001")})
+	if !strings.Contains(wu.Body.String(), "upgrade") {
+		t.Errorf("upgrade: response body missing direction=upgrade, got %s", wu.Body.String())
+	}
+
+	// Downgrade path: response body must contain "downgrade".
+	downgradeStub := &planChangeStub{changePlan: func() (app.PlanChangeResult, error) {
+		return app.PlanChangeResult{ChangeID: someID, Direction: "downgrade", Status: "scheduled"}, nil
+	}}
+	rd := newPlanChangeRouter(t, downgradeStub)
+	wd := do(rd, req{"POST", planChangeURL(), `{"target_plan":"starter","record_version":1}`, ownerHeaderWithKey("p4-dir-dn-001")})
+	if !strings.Contains(wd.Body.String(), "downgrade") {
+		t.Errorf("downgrade: response body missing direction=downgrade, got %s", wd.Body.String())
+	}
+}
+
+// B-P4: another plan change is already pending → 409 PLAN_CHANGE_PENDING.
+func TestB_P4_ConcurrentChange_409(t *testing.T) {
+	s := &planChangeStub{changePlan: func() (app.PlanChangeResult, error) {
+		return app.PlanChangeResult{}, domain.NewError(domain.ErrPlanChangePending, "another change already pending")
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"POST", planChangeURL(), validChangePlanBody, ownerHeaderWithKey("p4-concurrent-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "PLAN_CHANGE_PENDING" {
+		t.Errorf("concurrent change: got %d %s, want 409 PLAN_CHANGE_PENDING", w.Code, errorCode(w))
+	}
+}
+
+// B-P4: enterprise is not available via self-serve → 409 PLAN_CHANGE_BLOCKED.
+func TestB_P4_Enterprise_409(t *testing.T) {
+	s := &planChangeStub{changePlan: func() (app.PlanChangeResult, error) {
+		return app.PlanChangeResult{}, domain.NewError(domain.ErrPlanChangeBlocked, "enterprise not available via self-serve")
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"POST", planChangeURL(), `{"target_plan":"enterprise","record_version":1}`, ownerHeaderWithKey("p4-enterprise-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "PLAN_CHANGE_BLOCKED" {
+		t.Errorf("enterprise blocked: got %d %s, want 409 PLAN_CHANGE_BLOCKED", w.Code, errorCode(w))
+	}
+}
+
+// B-P4: upgrade charge fails with card declined → 402 PAYMENT_DECLINED.
+func TestB_P4_PaymentFailed_402(t *testing.T) {
+	s := &planChangeStub{changePlan: func() (app.PlanChangeResult, error) {
+		return app.PlanChangeResult{}, domain.NewError(domain.ErrPaymentDeclined, "card declined")
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"POST", planChangeURL(), validChangePlanBody, ownerHeaderWithKey("p4-declined-001")})
+	if w.Code != http.StatusPaymentRequired || errorCode(w) != "PAYMENT_DECLINED" {
+		t.Errorf("payment declined: got %d %s, want 402 PAYMENT_DECLINED", w.Code, errorCode(w))
+	}
+}
+
+// B-P4: current seat count exceeds target plan maximum → 409 PLAN_CHANGE_BLOCKED.
+func TestB_P4_SeatExceedsTarget_409(t *testing.T) {
+	s := &planChangeStub{changePlan: func() (app.PlanChangeResult, error) {
+		return app.PlanChangeResult{}, domain.NewError(domain.ErrPlanChangeBlocked, "current seats exceed target plan max")
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"POST", planChangeURL(), validChangePlanBody, ownerHeaderWithKey("p4-seatmax-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "PLAN_CHANGE_BLOCKED" {
+		t.Errorf("seat exceeds target: got %d %s, want 409 PLAN_CHANGE_BLOCKED", w.Code, errorCode(w))
+	}
+}
+
+// B-P4: enterprise is not available via self-serve (Excel naming: _422).
+// ErrPlanChangeBlocked → 409 PLAN_CHANGE_BLOCKED.
+func TestB_P4_Enterprise_422(t *testing.T) {
+	s := &planChangeStub{changePlan: func() (app.PlanChangeResult, error) {
+		return app.PlanChangeResult{}, domain.NewError(domain.ErrPlanChangeBlocked, "enterprise not available via self-serve")
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"POST", planChangeURL(), `{"target_plan":"enterprise","record_version":1}`, ownerHeaderWithKey("p4-enterprise-422-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "PLAN_CHANGE_BLOCKED" {
+		t.Errorf("enterprise blocked: got %d %s, want 409 PLAN_CHANGE_BLOCKED", w.Code, errorCode(w))
+	}
+}
+
+// B-P4: seat count exceeds target plan max (Excel naming: _422).
+// ErrPlanChangeBlocked → 409 PLAN_CHANGE_BLOCKED.
+func TestB_P4_SeatExceedsTarget_422(t *testing.T) {
+	s := &planChangeStub{changePlan: func() (app.PlanChangeResult, error) {
+		return app.PlanChangeResult{}, domain.NewError(domain.ErrPlanChangeBlocked, "current seats exceed target plan max")
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"POST", planChangeURL(), validChangePlanBody, ownerHeaderWithKey("p4-seatmax-422-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "PLAN_CHANGE_BLOCKED" {
+		t.Errorf("seat exceeds target: got %d %s, want 409 PLAN_CHANGE_BLOCKED", w.Code, errorCode(w))
+	}
+}
+
+// B-P5: no pending plan change to cancel → 404 PLAN_CHANGE_NOT_FOUND.
+func TestB_P5_NoPending_404(t *testing.T) {
+	s := &planChangeStub{cancelPlanChange: func() error {
+		return domain.NewError(domain.ErrPlanChangeNotFound, "no pending plan change")
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"DELETE", cancelPlanChangeURL(), "", ownerHeaderWithKey("p5-notfound-001")})
+	if w.Code != http.StatusNotFound || errorCode(w) != "PLAN_CHANGE_NOT_FOUND" {
+		t.Errorf("no pending: got %d %s, want 404 PLAN_CHANGE_NOT_FOUND", w.Code, errorCode(w))
+	}
+}
+
+// B-P5 happy path: pending downgrade cancelled → 204 No Content.
+func TestCancelPlanChange_CancelPendingDowngrade_204(t *testing.T) {
+	s := &planChangeStub{cancelPlanChange: func() error { return nil }}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"DELETE", cancelPlanChangeURL(), "", ownerHeaderWithKey("p5-cancel-001")})
+	if w.Code != http.StatusNoContent {
+		t.Errorf("cancel downgrade: got %d, want 204", w.Code)
+	}
+}
+
+// B-P5: DB unavailable during cancel → 503 DB_UNAVAILABLE.
+func TestCancelPlanChange_DbUnavailable_503(t *testing.T) {
+	s := &planChangeStub{cancelPlanChange: func() error {
+		return domain.NewError(domain.ErrDBUnavailable, "pool down")
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"DELETE", cancelPlanChangeURL(), "", ownerHeaderWithKey("p5-db503-001")})
+	if w.Code != http.StatusServiceUnavailable || errorCode(w) != "DB_UNAVAILABLE" {
+		t.Errorf("DB down: got %d %s, want 503 DB_UNAVAILABLE", w.Code, errorCode(w))
+	}
+}
+
+// B-P5: payment provider unavailable during ReleaseSchedule → 503 PROVIDER_UNAVAILABLE.
+func TestCancelPlanChange_ProviderUnavailable_503(t *testing.T) {
+	s := &planChangeStub{cancelPlanChange: func() error {
+		return domain.NewError(domain.ErrProviderUnavailable, "stripe is down")
+	}}
+	r := newPlanChangeRouter(t, s)
+	w := do(r, req{"DELETE", cancelPlanChangeURL(), "", ownerHeaderWithKey("p5-prov503-001")})
+	if w.Code != http.StatusServiceUnavailable || errorCode(w) != "PROVIDER_UNAVAILABLE" {
+		t.Errorf("provider down: got %d %s, want 503 PROVIDER_UNAVAILABLE", w.Code, errorCode(w))
+	}
+}

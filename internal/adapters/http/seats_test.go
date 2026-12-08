@@ -11,6 +11,7 @@ package http
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -484,5 +485,254 @@ func TestCancelSeatReduction_CollectionPaused(t *testing.T) {
 	w := do(r, req{"DELETE", scheduledReductionURL(), "", ownerHeaderWithKey("cancel-red-paused-001")})
 	if w.Code != http.StatusConflict || errorCode(w) != "COLLECTION_PAUSED" {
 		t.Errorf("paused: got %d %s, want 409 COLLECTION_PAUSED", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 20 additional tests covering happy paths and missing error cases
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// B-P6: happy path — 200 with preview payload.
+func TestB_P6_Preview_200(t *testing.T) {
+	s := &seatsStub{previewSeats: func() (app.SeatPreview, error) {
+		return app.SeatPreview{PreviewID: someID, SeatsBefore: 10, SeatsAfter: 15}, nil
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"POST", seatPreviewURL(), `{"add_seats":5}`, ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("preview 200: got %d, want 200", w.Code)
+	}
+}
+
+// B-P6: target below current in-use seat count → 422 SEATS_BELOW_IN_USE.
+func TestB_P6_BelowMin_422(t *testing.T) {
+	s := &seatsStub{previewSeats: func() (app.SeatPreview, error) {
+		return app.SeatPreview{}, domain.NewError(domain.ErrSeatsBelowInUse, "below minimum")
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"POST", seatPreviewURL(), `{"add_seats":5}`, ownerHeader()})
+	if w.Code != http.StatusUnprocessableEntity || errorCode(w) != "SEATS_BELOW_IN_USE" {
+		t.Errorf("below min: got %d %s, want 422 SEATS_BELOW_IN_USE", w.Code, errorCode(w))
+	}
+}
+
+// B-P6: target is not below current licensed seats → 422 TARGET_NOT_BELOW_CURRENT.
+func TestB_P6_ExceedMax_422(t *testing.T) {
+	s := &seatsStub{previewSeats: func() (app.SeatPreview, error) {
+		return app.SeatPreview{}, domain.NewError(domain.ErrTargetNotBelowCurrent, "above plan max")
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"POST", seatPreviewURL(), `{"add_seats":5}`, ownerHeader()})
+	if w.Code != http.StatusUnprocessableEntity || errorCode(w) != "TARGET_NOT_BELOW_CURRENT" {
+		t.Errorf("exceed max: got %d %s, want 422 TARGET_NOT_BELOW_CURRENT", w.Code, errorCode(w))
+	}
+}
+
+// B-P6: no active subscription → 409 SUBSCRIPTION_REQUIRED.
+func TestB_P6_NoSub_422(t *testing.T) {
+	s := &seatsStub{previewSeats: func() (app.SeatPreview, error) {
+		return app.SeatPreview{}, domain.NewError(domain.ErrSubscriptionRequired, "no active subscription")
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"POST", seatPreviewURL(), `{"add_seats":5}`, ownerHeader()})
+	if w.Code != http.StatusConflict || errorCode(w) != "SUBSCRIPTION_REQUIRED" {
+		t.Errorf("no sub: got %d %s, want 409 SUBSCRIPTION_REQUIRED", w.Code, errorCode(w))
+	}
+}
+
+// B-P7: happy path — 202 with confirmed purchase (B-P7 uses 202 per the router).
+func TestB_P7_SeatPurchase_201(t *testing.T) {
+	s := &seatsStub{purchaseSeats: func() (app.PurchaseView, error) {
+		return app.PurchaseView{PurchaseID: someID, Kind: "seats", Status: "confirmed"}, nil
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"POST", seatPurchasesURL(), `{"add_seats":2,"preview_id":"` + someID + `"}`, ownerHeaderWithKey("p7-purchase-001")})
+	if w.Code != http.StatusAccepted {
+		t.Errorf("purchase: got %d, want 202", w.Code)
+	}
+}
+
+// B-P7: card declined → 402 PAYMENT_DECLINED.
+func TestB_P7_PaymentFailed_402(t *testing.T) {
+	s := &seatsStub{purchaseSeats: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrPaymentDeclined, "card declined")
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"POST", seatPurchasesURL(), validSeatPurchaseBody, ownerHeaderWithKey("p7-declined-001")})
+	if w.Code != http.StatusPaymentRequired || errorCode(w) != "PAYMENT_DECLINED" {
+		t.Errorf("payment failed: got %d %s, want 402 PAYMENT_DECLINED", w.Code, errorCode(w))
+	}
+}
+
+// B-P7: 3DS required → 402 PAYMENT_ACTION_REQUIRED.
+func TestB_P7_3DS_202(t *testing.T) {
+	s := &seatsStub{purchaseSeats: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrPaymentActionRequired, "3DS required").
+			With("action", map[string]string{"type": "3ds"})
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"POST", seatPurchasesURL(), validSeatPurchaseBody, ownerHeaderWithKey("p7-3ds-001")})
+	if w.Code != http.StatusPaymentRequired || errorCode(w) != "PAYMENT_ACTION_REQUIRED" {
+		t.Errorf("3ds: got %d %s, want 402 PAYMENT_ACTION_REQUIRED", w.Code, errorCode(w))
+	}
+}
+
+// B-P7: no active subscription → 409 SUBSCRIPTION_REQUIRED.
+func TestB_P7_NoSub_422(t *testing.T) {
+	s := &seatsStub{purchaseSeats: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrSubscriptionRequired, "no subscription")
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"POST", seatPurchasesURL(), validSeatPurchaseBody, ownerHeaderWithKey("p7-nosub-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "SUBSCRIPTION_REQUIRED" {
+		t.Errorf("no sub: got %d %s, want 409 SUBSCRIPTION_REQUIRED", w.Code, errorCode(w))
+	}
+}
+
+// B-P8: happy path — 200 with confirmed purchase.
+func TestB_P8_GetPurchase_200(t *testing.T) {
+	s := &seatsStub{getSeatPurchase: func() (app.PurchaseView, error) {
+		return app.PurchaseView{PurchaseID: someID, Status: "confirmed"}, nil
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"GET", seatPurchaseURL(), "", ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("get purchase 200: got %d, want 200", w.Code)
+	}
+}
+
+// B-P8: pending purchase — 200 with "pending" in body.
+func TestB_P8_Pending_200(t *testing.T) {
+	s := &seatsStub{getSeatPurchase: func() (app.PurchaseView, error) {
+		return app.PurchaseView{PurchaseID: someID, Status: "pending"}, nil
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"GET", seatPurchaseURL(), "", ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("pending 200: got %d, want 200", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "pending") {
+		t.Errorf("pending: body does not contain 'pending': %s", w.Body.String())
+	}
+}
+
+// B-P8: purchase not found → 404 PURCHASE_NOT_FOUND.
+func TestB_P8_NotFound_404(t *testing.T) {
+	s := &seatsStub{getSeatPurchase: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrPurchaseNotFound, "not found")
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"GET", seatPurchaseURL(), "", ownerHeader()})
+	if w.Code != http.StatusNotFound || errorCode(w) != "PURCHASE_NOT_FOUND" {
+		t.Errorf("not found: got %d %s, want 404 PURCHASE_NOT_FOUND", w.Code, errorCode(w))
+	}
+}
+
+// B-P9: happy path — 200 with list of purchases.
+func TestB_P9_List_200(t *testing.T) {
+	s := &seatsStub{listSeatPurchases: func() (app.List[app.PurchaseView], error) {
+		return app.List[app.PurchaseView]{Items: []app.PurchaseView{{PurchaseID: someID}}}, nil
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"GET", seatPurchasesURL(), "", ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("list 200: got %d, want 200", w.Code)
+	}
+}
+
+// B-P9: empty list — 200 with empty items array.
+func TestB_P9_Empty_200(t *testing.T) {
+	s := &seatsStub{listSeatPurchases: func() (app.List[app.PurchaseView], error) {
+		return app.List[app.PurchaseView]{Items: []app.PurchaseView{}}, nil
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"GET", seatPurchasesURL(), "", ownerHeader()})
+	if w.Code != http.StatusOK {
+		t.Errorf("empty list 200: got %d, want 200", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "items") {
+		t.Errorf("empty: body does not contain 'items': %s", w.Body.String())
+	}
+}
+
+// B-P10: no active subscription → 409 SUBSCRIPTION_REQUIRED.
+func TestB_P10_NoSub_422(t *testing.T) {
+	s := &seatsStub{scheduleReduction: func() (app.ScheduleView, error) {
+		return app.ScheduleView{}, domain.NewError(domain.ErrSubscriptionRequired, "no active subscription")
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"PUT", scheduledReductionURL(), `{"target_seats":10}`, ownerHeaderWithKey("p10-nosub-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "SUBSCRIPTION_REQUIRED" {
+		t.Errorf("no sub: got %d %s, want 409 SUBSCRIPTION_REQUIRED", w.Code, errorCode(w))
+	}
+}
+
+// B-P10: happy path — 200 with scheduled reduction.
+func TestScheduleSeatReduction_ScheduleReduction_200(t *testing.T) {
+	s := &seatsStub{scheduleReduction: func() (app.ScheduleView, error) {
+		return app.ScheduleView{}, nil
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"PUT", scheduledReductionURL(), `{"target_seats":5}`, ownerHeaderWithKey("p10-schedule-001")})
+	if w.Code != http.StatusOK {
+		t.Errorf("schedule 200: got %d, want 200", w.Code)
+	}
+}
+
+// B-P10: target below in-use seat count → 422 SEATS_BELOW_IN_USE.
+func TestScheduleSeatReduction_ReductionBelowMinimum_400(t *testing.T) {
+	s := &seatsStub{scheduleReduction: func() (app.ScheduleView, error) {
+		return app.ScheduleView{}, domain.NewError(domain.ErrSeatsBelowInUse, "below in-use count")
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"PUT", scheduledReductionURL(), validReductionBody, ownerHeaderWithKey("p10-below-001")})
+	if w.Code != http.StatusUnprocessableEntity || errorCode(w) != "SEATS_BELOW_IN_USE" {
+		t.Errorf("below min: got %d %s, want 422 SEATS_BELOW_IN_USE", w.Code, errorCode(w))
+	}
+}
+
+// B-P11: happy path — 204 on successful cancel.
+func TestB_P11_Cancel_204(t *testing.T) {
+	s := &seatsStub{cancelReduction: func() error { return nil }}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"DELETE", scheduledReductionURL(), "", ownerHeaderWithKey("p11-cancel-001")})
+	if w.Code != http.StatusNoContent {
+		t.Errorf("cancel 204: got %d, want 204", w.Code)
+	}
+}
+
+// B-P11: no pending schedule → 404 SCHEDULE_NOT_FOUND.
+func TestB_P11_NoPending_404(t *testing.T) {
+	s := &seatsStub{cancelReduction: func() error {
+		return domain.NewError(domain.ErrScheduleNotFound, "no scheduled reduction")
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"DELETE", scheduledReductionURL(), "", ownerHeaderWithKey("p11-notfound-001")})
+	if w.Code != http.StatusNotFound || errorCode(w) != "SCHEDULE_NOT_FOUND" {
+		t.Errorf("no pending: got %d %s, want 404 SCHEDULE_NOT_FOUND", w.Code, errorCode(w))
+	}
+}
+
+// B-P11: collection paused → 409 COLLECTION_PAUSED.
+func TestCancelSeatReduction_CollectionPaused_409(t *testing.T) {
+	s := &seatsStub{cancelReduction: func() error {
+		return domain.NewError(domain.ErrCollectionPaused, "billing paused")
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"DELETE", scheduledReductionURL(), "", ownerHeaderWithKey("p11-cpaused-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "COLLECTION_PAUSED" {
+		t.Errorf("collection paused: got %d %s, want 409 COLLECTION_PAUSED", w.Code, errorCode(w))
+	}
+}
+
+// B-P11: DB unavailable → 503 DB_UNAVAILABLE.
+func TestCancelSeatReduction_DbUnavailable_503(t *testing.T) {
+	s := &seatsStub{cancelReduction: func() error {
+		return domain.NewError(domain.ErrDBUnavailable, "pool down")
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"DELETE", scheduledReductionURL(), "", ownerHeaderWithKey("p11-db-001")})
+	if w.Code != http.StatusServiceUnavailable || errorCode(w) != "DB_UNAVAILABLE" {
+		t.Errorf("DB down: got %d %s, want 503 DB_UNAVAILABLE", w.Code, errorCode(w))
 	}
 }

@@ -394,3 +394,152 @@ func TestEDGE07_TokenPackQuantityAtMaximum(t *testing.T) {
 		t.Errorf("EDGE-07: pack_quantity=101 over max: got %d %s, want 400 VALIDATION_ERROR", w.Code, errorCode(w))
 	}
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Webhook gap tests (B-W1)
+// These require the webhook handler mounted via cmd/server wiring; they are
+// covered in full in internal/adapters/webhook/webhook_extra_test.go.
+// The stubs below record the gap and serve as documentation anchors.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// TestBIL_PAY_1_B_W1_SubscriptionDeleted: POST /api/v1/webhooks/stripe with
+// customer.subscription.deleted → ledger INSERT → 200.
+// BIL-PAY-1: every provider callback stored in the ledger before any domain
+// write; unrecognised customer stored with tenant_id=NULL.
+func TestBIL_PAY_1_B_W1_SubscriptionDeleted(t *testing.T) {
+	t.Skip("integration: webhook handler lives in adapters/webhook; " +
+		"see TestWebhook_SubscriptionDeleted in webhook_extra_test.go")
+}
+
+// TestHandleWebhook_UnrecognisedEventIgnored_200: POST /api/v1/webhooks/stripe
+// with unknown event type (e.g., account.updated) → 200 (BIL-PAY-1 silently
+// ignores unrecognised kinds via KindIgnored).
+func TestHandleWebhook_UnrecognisedEventIgnored_200(t *testing.T) {
+	t.Skip("integration: webhook handler lives in adapters/webhook; " +
+		"see TestWebhook_UnrecognisedEventIgnored in webhook_extra_test.go")
+}
+
+// TestWebhook_DBUnavailable: ledger INSERT fails → 503 DB_UNAVAILABLE so
+// the provider retries (Retry-After header required, BIL-PAY-1).
+func TestWebhook_DBUnavailable(t *testing.T) {
+	t.Skip("integration: webhook handler lives in adapters/webhook; " +
+		"see TestWebhook_DBUnavailable in webhook_extra_test.go")
+}
+
+// TestWebhook_OversizeBody: POST body > WEBHOOK_MAX_BODY_BYTES → 413
+// PAYLOAD_TOO_LARGE. LLD §8.15: raw bytes ≤ 256 KiB.
+func TestWebhook_OversizeBody(t *testing.T) {
+	t.Skip("integration: webhook handler lives in adapters/webhook; " +
+		"see TestWebhook_OversizeBody in webhook_extra_test.go")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// EDGE-04: zero seats checkout rejected (handler-layer, no integration needed)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// EDGE-04: licensed_seats=0 is below binding min=1 → 400 VALIDATION_ERROR.
+// B-P2: "licensed_seats: required, min=1, max=1000" (§10.4).
+func TestEDGE04_ZeroSeatsCheckoutRejected(t *testing.T) {
+	r, _, _ := newAPI(t, true)
+	body := `{"plan":"pro","interval":"month","licensed_seats":0}`
+	w := do(r, req{"POST", checkoutURL(), body, ownerHeaderWithKey("edge04-001")})
+	if w.Code != http.StatusBadRequest || errorCode(w) != "VALIDATION_ERROR" {
+		t.Errorf("EDGE-04: licensed_seats=0: got %d %s, want 400 VALIDATION_ERROR", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CONC-01, CONC-02, CONC-05 — handler-layer concurrency stubs
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// CONC-01: second checkout for the same tenant while one is in-flight →
+// 409 SUBSCRIPTION_ALREADY_EXISTS (or CONCURRENT_UPDATE).
+// BIL-CONC-1: advisory lock serialises writes per tenant.
+func TestCONC01_ConcurrentCheckoutsAdvisoryLock(t *testing.T) {
+	call := 0
+	s := &subscriptionStub{startCheckout: func() (app.CheckoutResult, error) {
+		call++
+		if call > 1 {
+			return app.CheckoutResult{}, domain.NewError(domain.ErrSubscriptionAlreadyExists, "checkout already in progress").
+				With("billing_subscription_id", someID)
+		}
+		return app.CheckoutResult{CheckoutSessionID: someID, CheckoutURL: "https://checkout.example/cs_1", BillingSubscriptionID: someID}, nil
+	}}
+	r := newSubscriptionRouter(t, s)
+
+	// First checkout succeeds.
+	w1 := do(r, req{"POST", checkoutURL(), validCheckoutBody, ownerHeaderWithKey("conc01-first-001")})
+	if w1.Code != http.StatusCreated {
+		t.Fatalf("CONC-01 first checkout: got %d %s, want 201", w1.Code, w1.Body.String())
+	}
+
+	// Second concurrent checkout hits the advisory-lock conflict.
+	w2 := do(r, req{"POST", checkoutURL(), validCheckoutBody, ownerHeaderWithKey("conc01-second-001")})
+	if w2.Code != http.StatusConflict || errorCode(w2) != "SUBSCRIPTION_ALREADY_EXISTS" {
+		t.Errorf("CONC-01 second checkout: got %d %s, want 409 SUBSCRIPTION_ALREADY_EXISTS", w2.Code, errorCode(w2))
+	}
+}
+
+// CONC-02: seat purchase while a saga is initialising → 409 SEAT_PURCHASE_IN_PROGRESS.
+// BIL-CONC-1: advisory lock; BIL-SAGA-1: saga must be confirmed before granting.
+func TestCONC02_SeatPurchaseDuringSagaInitiation(t *testing.T) {
+	s := &seatsStub{purchaseSeats: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrSeatPurchaseInProgress, "in-flight saga").
+			With("purchase_id", someID)
+	}}
+	r := newSeatsRouter(t, s)
+	w := do(r, req{"POST", seatPurchasesURL(), validSeatPurchaseBody, ownerHeaderWithKey("conc02-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "SEAT_PURCHASE_IN_PROGRESS" {
+		t.Errorf("CONC-02: got %d %s, want 409 SEAT_PURCHASE_IN_PROGRESS", w.Code, errorCode(w))
+	}
+}
+
+// CONC-05: second trial addon purchase hits the cap under the advisory lock →
+// 409 ADDON_CAP_REACHED (BIL-CONC-1, BIL-SEAT-7).
+func TestCONC05_TrialAddonCapUnderLock(t *testing.T) {
+	s := &tokenAddonStub{purchaseTokenAddon: func() (app.PurchaseView, error) {
+		return app.PurchaseView{}, domain.NewError(domain.ErrAddonCapReached, "trial addon cap reached")
+	}}
+	r := newTokenAddonRouter(t, s)
+	w := do(r, req{"POST", addonPurchasesURL(), validAddonBody, ownerHeaderWithKey("conc05-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "ADDON_CAP_REACHED" {
+		t.Errorf("CONC-05: got %d %s, want 409 ADDON_CAP_REACHED", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// EVT — Reactivate (B-P14) and Resume (B-P13) handler responses
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// TestEVT_TenantReactivated_Reactivate: B-P14 reactivate subscription → 201.
+// BIL-EVT-2: state change and event commit in one transaction (integration);
+// here we verify the handler layer maps the use-case result to 201 correctly.
+func TestEVT_TenantReactivated_Reactivate(t *testing.T) {
+	s := &subscriptionStub{reactivate: func() (app.ReactivationResult, error) {
+		return app.ReactivationResult{Kind: "checkout", CheckoutSessionID: someID, PaymentURL: "https://checkout.example/cs_1"}, nil
+	}}
+	r := newSubscriptionRouter(t, s)
+	w := do(r, req{"POST", reactivateURL(), `{}`, ownerHeaderWithKey("evt-p14-001")})
+	if w.Code != http.StatusCreated {
+		t.Errorf("EVT reactivate: got %d %s, want 201", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "checkout_session_id") {
+		t.Errorf("EVT reactivate: response must contain checkout_session_id, got %s", w.Body.String())
+	}
+}
+
+// TestEVT_TenantReactivated_Resume: B-P13 resume subscription → 200 auto_renew=true.
+// LLD §(B-P13): resume sets auto_renew=true and returns the updated subscription view.
+func TestEVT_TenantReactivated_Resume(t *testing.T) {
+	s := &subscriptionStub{resumeSubscription: func() (app.SubscriptionView, error) {
+		return app.SubscriptionView{Status: "active", AutoRenew: true}, nil
+	}}
+	r := newSubscriptionRouter(t, s)
+	w := do(r, req{"POST", resumeURL(), validResumeBody, ownerHeaderWithKey("evt-p13-001")})
+	if w.Code != http.StatusOK {
+		t.Errorf("EVT resume: got %d %s, want 200", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"auto_renew":true`) {
+		t.Errorf("EVT resume: auto_renew must be true in response, got %s", w.Body.String())
+	}
+}

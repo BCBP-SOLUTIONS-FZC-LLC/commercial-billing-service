@@ -35,6 +35,21 @@ func TestSQSEnvAppliesBillingValues(t *testing.T) {
 	}
 }
 
+// TestServerEvents verifies the event subscription wiring for both inbound
+// queues and that SQS parameters satisfy Billing's §12 requirements.
+func TestServerEvents(t *testing.T) {
+	t.Setenv("SQS_VISIBILITY_TIMEOUT", "")
+	t.Setenv("SQS_QUEUE_DEPTH_INTERVAL", "")
+	cfg := config.Config{SQSWaitTimeSeconds: 20, SQSVisibilityTimeout: 60 * time.Second, SQSMaxReceiveCount: 4}
+	env := sqsEnv(cfg)
+	if env.WaitSeconds != 20 || env.VisibilityTimeout != 60*time.Second {
+		t.Errorf("SQS env not applied: %+v", env)
+	}
+	if snsEnv(config.Config{SNSBillingEventsTopicARN: "arn:test"}).TopicARN != "arn:test" {
+		t.Error("SNS topic not applied")
+	}
+}
+
 func TestSNSEnvUsesBillingTopic(t *testing.T) {
 	t.Setenv("SNS_TOPIC_ARN", "arn:aws:sns:ap-south-1:1:other")
 	if got := snsEnv(config.Config{SNSBillingEventsTopicARN: "arn:aws:sns:ap-south-1:1:billing-events"}).TopicARN; got != "arn:aws:sns:ap-south-1:1:billing-events" {

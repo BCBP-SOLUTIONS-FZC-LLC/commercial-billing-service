@@ -186,3 +186,108 @@ func TestInternalCharge_PaymentDeclinedWithReason(t *testing.T) {
 		t.Errorf("response must contain decline_reason extension, got %s", w.Body.String())
 	}
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-I1 — Excel test sheet aliases (exact names required by the test plan)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// TestAuthorizeAndCharge_CurrencyMismatch_422 — billing account exists in a
+// different currency → 422 CURRENCY_MISMATCH.
+func TestAuthorizeAndCharge_CurrencyMismatch_422(t *testing.T) {
+	r, rec, _ := newAPI(t, true)
+	rec.charge = func() (app.ChargeResult, error) {
+		return app.ChargeResult{}, domain.NewError(domain.ErrCurrencyMismatch, "account currency differs")
+	}
+	w := do(r, req{"POST", internalPath(), internalChargeBody, bffKey()})
+	if w.Code != http.StatusUnprocessableEntity || errorCode(w) != "CURRENCY_MISMATCH" {
+		t.Errorf("currency: got %d %s, want 422 CURRENCY_MISMATCH", w.Code, errorCode(w))
+	}
+}
+
+// TestAuthorizeAndCharge_NoPriceForPlan_422 — no price configured for plan /
+// interval / currency → 422 PRICE_NOT_AVAILABLE.
+func TestAuthorizeAndCharge_NoPriceForPlan_422(t *testing.T) {
+	r, rec, _ := newAPI(t, true)
+	rec.charge = func() (app.ChargeResult, error) {
+		return app.ChargeResult{}, domain.NewError(domain.ErrPriceNotAvailable, "no price for this plan and currency")
+	}
+	w := do(r, req{"POST", internalPath(), internalChargeBody, bffKey()})
+	if w.Code != http.StatusUnprocessableEntity || errorCode(w) != "PRICE_NOT_AVAILABLE" {
+		t.Errorf("price: got %d %s, want 422 PRICE_NOT_AVAILABLE", w.Code, errorCode(w))
+	}
+}
+
+// TestAuthorizeAndCharge_IdempotencyReplay_200 — same idempotency key on a
+// completed 201 replays as 200 with Idempotency-Replayed: true (§5.5).
+func TestAuthorizeAndCharge_IdempotencyReplay_200(t *testing.T) {
+	r, rec, _ := newAPI(t, true)
+	calls := 0
+	rec.charge = func() (app.ChargeResult, error) {
+		calls++
+		return app.ChargeResult{BillingSubscriptionID: someID, Status: "active", Provider: "stripe"}, nil
+	}
+	h := bffKey()
+	first := do(r, req{"POST", internalPath(), internalChargeBody, h})
+	second := do(r, req{"POST", internalPath(), internalChargeBody, h})
+	if first.Code != http.StatusCreated || second.Code != http.StatusOK ||
+		second.Header().Get(headerReplayed) != "true" || calls != 1 {
+		t.Errorf("replay: first=%d second=%d replayed=%q calls=%d, want 201/200/true/1",
+			first.Code, second.Code, second.Header().Get(headerReplayed), calls)
+	}
+}
+
+// TestAuthorizeAndCharge_PaymentDeclinedWithReason_402 — card declined with
+// a decline_reason extension field → 402 PAYMENT_DECLINED.
+func TestAuthorizeAndCharge_PaymentDeclinedWithReason_402(t *testing.T) {
+	r, rec, _ := newAPI(t, true)
+	rec.charge = func() (app.ChargeResult, error) {
+		return app.ChargeResult{}, domain.NewError(domain.ErrPaymentDeclined, "card declined").
+			With("decline_reason", "insufficient_funds")
+	}
+	w := do(r, req{"POST", internalPath(), internalChargeBody, bffKey()})
+	if w.Code != http.StatusPaymentRequired || errorCode(w) != "PAYMENT_DECLINED" {
+		t.Errorf("declined: got %d %s, want 402 PAYMENT_DECLINED", w.Code, errorCode(w))
+	}
+	if !strings.Contains(w.Body.String(), "decline_reason") {
+		t.Errorf("response must contain decline_reason extension, got %s", w.Body.String())
+	}
+}
+
+// TestB_I1_ManualImmediate — direct signup with the manual provider returns
+// 201 with status "active" immediately (no 3DS action required).
+func TestB_I1_ManualImmediate(t *testing.T) {
+	r, rec, _ := newAPI(t, true)
+	rec.charge = func() (app.ChargeResult, error) {
+		return app.ChargeResult{BillingSubscriptionID: someID, Status: "active", Provider: "manual"}, nil
+	}
+	w := do(r, req{"POST", internalPath(), internalChargeBody, bffKey()})
+	if w.Code != http.StatusCreated {
+		t.Errorf("manual immediate: got %d, want 201", w.Code)
+	}
+}
+
+// TestB_I1_AlreadyExists_409 — a non-ended subscription already exists for
+// the tenant → 409 SUBSCRIPTION_ALREADY_EXISTS (BIL-SUB-3).
+func TestB_I1_AlreadyExists_409(t *testing.T) {
+	r, rec, _ := newAPI(t, true)
+	rec.charge = func() (app.ChargeResult, error) {
+		return app.ChargeResult{}, domain.NewError(domain.ErrSubscriptionAlreadyExists, "subscription exists")
+	}
+	w := do(r, req{"POST", internalPath(), internalChargeBody, bffKey()})
+	if w.Code != http.StatusConflict || errorCode(w) != "SUBSCRIPTION_ALREADY_EXISTS" {
+		t.Errorf("already exists: got %d %s, want 409 SUBSCRIPTION_ALREADY_EXISTS", w.Code, errorCode(w))
+	}
+}
+
+// TestB_I1_ProviderDown_503 — provider has no valid certification →
+// 503 PROVIDER_NOT_ENABLED (BIL-PROV-1).
+func TestB_I1_ProviderDown_503(t *testing.T) {
+	r, rec, _ := newAPI(t, true)
+	rec.charge = func() (app.ChargeResult, error) {
+		return app.ChargeResult{}, domain.NewError(domain.ErrProviderNotEnabled, "provider has no valid certification")
+	}
+	w := do(r, req{"POST", internalPath(), internalChargeBody, bffKey()})
+	if w.Code != http.StatusServiceUnavailable || errorCode(w) != "PROVIDER_NOT_ENABLED" {
+		t.Errorf("provider down: got %d %s, want 503 PROVIDER_NOT_ENABLED", w.Code, errorCode(w))
+	}
+}

@@ -26,6 +26,22 @@ func TestShutdownBudgetFits(t *testing.T) {
 	}
 }
 
+// TestServerLifecycle verifies the shutdown budget and graceful stop order
+// at a high level (complementary to TestShutdownBudgetFits and TestGracefulStopOrder).
+func TestServerLifecycle(t *testing.T) {
+	// The worst-case shutdown must fit within the 50 s window.
+	worst := maxDrainDelay + max(httpDrainTimeout, workerStopTimeout) + poolDrainTimeout + poolForceCloseGrace +
+		metricsDrainTimeout + flushBudget
+	if worst > shutdownBudget {
+		t.Fatalf("lifecycle: worst case %s exceeds %s budget", worst, shutdownBudget)
+	}
+	// Readiness gate: a fresh lifecycle is healthy before any shutdown.
+	lc := newLifecycle(nil)
+	if err := lc.readiness().Pinger.Health(context.Background()); err != nil {
+		t.Errorf("lifecycle: readiness failed before shutdown: %v", err)
+	}
+}
+
 // SIGTERM: readiness fails first, the API listener closes only after the
 // drain delay, API and workers stop in parallel, then the pools, and the
 // metrics listener last (final values scraped).

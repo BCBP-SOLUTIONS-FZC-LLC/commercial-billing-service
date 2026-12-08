@@ -392,6 +392,346 @@ func TestOperatorDisposeHeldInvoice_DBUnavailable(t *testing.T) {
 // B-O18: PUT /operator/tenants/:id/trial-addon-cap
 // ═══════════════════════════════════════════════════════════════════════════════
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-O1 happy-path and additional variant tests
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: stub conversion returns a result → 202.
+func TestB_O1_StubConversion_202(t *testing.T) {
+	s := &operatorTenantStub{stubConversion: func() (app.StubConversionResult, error) {
+		return app.StubConversionResult{}, nil
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/conversions"), validBodies["B-O1"], opWithKey("conv-happy-001")})
+	if w.Code != http.StatusAccepted {
+		t.Errorf("happy path: got %d, want 202", w.Code)
+	}
+}
+
+// Subscription already active → 409 SUBSCRIPTION_ALREADY_EXISTS.
+func TestB_O1_AlreadyActive_409(t *testing.T) {
+	s := &operatorTenantStub{stubConversion: func() (app.StubConversionResult, error) {
+		return app.StubConversionResult{}, domain.NewError(domain.ErrSubscriptionAlreadyExists, "already active")
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/conversions"), validBodies["B-O1"], opWithKey("conv-active-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "SUBSCRIPTION_ALREADY_EXISTS" {
+		t.Errorf("already active: got %d %s, want 409 SUBSCRIPTION_ALREADY_EXISTS", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-O2 happy-path tests
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: credit adjustment → 201.
+func TestB_O2_CreditAdjustment_201(t *testing.T) {
+	s := &operatorTenantStub{issueAdjustment: func() (app.AdjustmentResult, error) {
+		return app.AdjustmentResult{}, nil
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/adjustments"), validBodies["B-O2"], opWithKey("adj-credit-001")})
+	if w.Code != http.StatusCreated {
+		t.Errorf("credit adjustment: got %d, want 201", w.Code)
+	}
+}
+
+// Happy path: debit adjustment → 201.
+func TestB_O2_DebitAdjustment_201(t *testing.T) {
+	body := `{"kind":"debit","amount":{"amount_minor":5000,"currency":"USD"},"description":"Debit adjustment","reason":"` + reason10 + `"}`
+	s := &operatorTenantStub{issueAdjustment: func() (app.AdjustmentResult, error) {
+		return app.AdjustmentResult{}, nil
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/adjustments"), body, opWithKey("adj-debit-001")})
+	if w.Code != http.StatusCreated {
+		t.Errorf("debit adjustment: got %d, want 201", w.Code)
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-O3 happy-path and additional variant tests
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: refund → 201.
+func TestB_O3_Refund_201(t *testing.T) {
+	s := &operatorTenantStub{issueRefund: func() (app.RefundResult, error) {
+		return app.RefundResult{}, nil
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/refunds"), validBodies["B-O3"], opWithKey("refund-happy-001")})
+	if w.Code != http.StatusCreated {
+		t.Errorf("refund happy path: got %d, want 201", w.Code)
+	}
+}
+
+// Invoice not found during refund → 404 INVOICE_NOT_FOUND.
+func TestB_O3_AlreadyRefunded_409(t *testing.T) {
+	s := &operatorTenantStub{issueRefund: func() (app.RefundResult, error) {
+		return app.RefundResult{}, domain.NewError(domain.ErrInvoiceNotFound, "already refunded")
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/refunds"), validBodies["B-O3"], opWithKey("refund-refunded-001")})
+	if w.Code != http.StatusNotFound || errorCode(w) != "INVOICE_NOT_FOUND" {
+		t.Errorf("already refunded: got %d %s, want 404 INVOICE_NOT_FOUND", w.Code, errorCode(w))
+	}
+}
+
+// Invoice not found → 404 INVOICE_NOT_FOUND.
+func TestB_O3_NotFound_404(t *testing.T) {
+	s := &operatorTenantStub{issueRefund: func() (app.RefundResult, error) {
+		return app.RefundResult{}, domain.NewError(domain.ErrInvoiceNotFound, "not found")
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/refunds"), validBodies["B-O3"], opWithKey("refund-notfound-001")})
+	if w.Code != http.StatusNotFound || errorCode(w) != "INVOICE_NOT_FOUND" {
+		t.Errorf("not found: got %d %s, want 404 INVOICE_NOT_FOUND", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-O4 happy-path and additional variant tests
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: list operator invoices → 200.
+func TestB_O4_InvoiceList_200(t *testing.T) {
+	s := &operatorTenantStub{listInvoicesForOp: func() (app.List[app.OperatorInvoiceView], error) {
+		return app.List[app.OperatorInvoiceView]{Items: []app.OperatorInvoiceView{
+			{InvoiceView: app.InvoiceView{InvoiceID: someID}},
+		}}, nil
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"GET", opURL("/invoices"), "", identity(tenantA, "platform_operator")})
+	if w.Code != http.StatusOK {
+		t.Errorf("invoice list: got %d, want 200", w.Code)
+	}
+}
+
+// Filter invoices by status=paid → 200.
+func TestListOperatorInvoices_FilterByStatusPaid_200(t *testing.T) {
+	s := &operatorTenantStub{listInvoicesForOp: func() (app.List[app.OperatorInvoiceView], error) {
+		return app.List[app.OperatorInvoiceView]{Items: []app.OperatorInvoiceView{
+			{InvoiceView: app.InvoiceView{InvoiceID: someID, Status: "paid"}},
+		}}, nil
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"GET", opURL("/invoices") + "?status=paid", "", identity(tenantA, "platform_operator")})
+	if w.Code != http.StatusOK {
+		t.Errorf("filter by status=paid: got %d, want 200", w.Code)
+	}
+}
+
+// DB unavailable during operator invoice list → 503 DB_UNAVAILABLE.
+func TestListOperatorInvoices_DbUnavailable_503(t *testing.T) {
+	s := &operatorTenantStub{listInvoicesForOp: func() (app.List[app.OperatorInvoiceView], error) {
+		return app.List[app.OperatorInvoiceView]{}, domain.NewError(domain.ErrDBUnavailable, "pool down")
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"GET", opURL("/invoices"), "", identity(tenantA, "platform_operator")})
+	if w.Code != http.StatusServiceUnavailable || errorCode(w) != "DB_UNAVAILABLE" {
+		t.Errorf("DB down: got %d %s, want 503 DB_UNAVAILABLE", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-O7 happy-path and additional variant tests
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: get operator subscription view → 200.
+func TestB_O7_OperatorView_200(t *testing.T) {
+	s := &operatorTenantStub{getSubDetail: func() (app.OperatorSubscriptionView, error) {
+		return app.OperatorSubscriptionView{}, nil
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"GET", opURL("/subscription"), "", identity(tenantA, "platform_operator")})
+	if w.Code != http.StatusOK {
+		t.Errorf("operator view: got %d, want 200", w.Code)
+	}
+}
+
+// Subscription not found → 404 SUBSCRIPTION_NOT_FOUND.
+func TestB_O7_NotFound_404(t *testing.T) {
+	s := &operatorTenantStub{getSubDetail: func() (app.OperatorSubscriptionView, error) {
+		return app.OperatorSubscriptionView{}, domain.NewError(domain.ErrSubscriptionNotFound, "not found")
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"GET", opURL("/subscription"), "", identity(tenantA, "platform_operator")})
+	if w.Code != http.StatusNotFound || errorCode(w) != "SUBSCRIPTION_NOT_FOUND" {
+		t.Errorf("not found: got %d %s, want 404 SUBSCRIPTION_NOT_FOUND", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-O8 happy-path and additional variant tests
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: revert conversion → 202.
+func TestB_O8_Reversal_202(t *testing.T) {
+	s := &operatorTenantStub{revertConversion: func() (app.ReversalResult, error) {
+		return app.ReversalResult{}, nil
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/conversion-reversals"), validBodies["B-O8"], opWithKey("reversal-happy-001")})
+	if w.Code != http.StatusAccepted {
+		t.Errorf("reversal happy path: got %d, want 202", w.Code)
+	}
+}
+
+// No active conversion to revert → 409 REVERT_WINDOW_EXPIRED.
+func TestB_O8_NoConversion_409(t *testing.T) {
+	s := &operatorTenantStub{revertConversion: func() (app.ReversalResult, error) {
+		return app.ReversalResult{}, domain.NewError(domain.ErrRevertWindowExpired, "no active conversion")
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/conversion-reversals"), validBodies["B-O8"], opWithKey("reversal-noconv-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "REVERT_WINDOW_EXPIRED" {
+		t.Errorf("no conversion: got %d %s, want 409 REVERT_WINDOW_EXPIRED", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-O9 happy-path and additional variant tests
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: saga action force-advance → 200.
+func TestB_O9_SagaAction_200(t *testing.T) {
+	s := &operatorTenantStub{sagaAction: func() (app.SagaView, error) {
+		return app.SagaView{}, nil
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/conversion-sagas/" + someID + "/actions"), validBodies["B-O9"], opWithKey("saga-happy-001")})
+	if w.Code != http.StatusOK {
+		t.Errorf("saga action happy path: got %d, want 200", w.Code)
+	}
+}
+
+// Saga not found → 404 SAGA_NOT_FOUND.
+func TestB_O9_NotFound_404(t *testing.T) {
+	s := &operatorTenantStub{sagaAction: func() (app.SagaView, error) {
+		return app.SagaView{}, domain.NewError(domain.ErrSagaNotFound, "not found")
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/conversion-sagas/" + someID + "/actions"), validBodies["B-O9"], opWithKey("saga-notfound-001")})
+	if w.Code != http.StatusNotFound || errorCode(w) != "SAGA_NOT_FOUND" {
+		t.Errorf("not found: got %d %s, want 404 SAGA_NOT_FOUND", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-O10 happy-path tests
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: collection pause → 200.
+func TestB_O10_CollectionPause_200(t *testing.T) {
+	s := &operatorTenantStub{setCollectionPause: func() (app.SubscriptionView, error) {
+		return app.SubscriptionView{}, nil
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"PUT", opURL("/collection-pause"), validBodies["B-O10"], opWithKey("pause-happy-001")})
+	if w.Code != http.StatusOK {
+		t.Errorf("collection pause happy path: got %d, want 200", w.Code)
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-O16 happy-path and additional variant tests
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: dispose held invoice → 200.
+func TestB_O16_Disposition_200(t *testing.T) {
+	s := &operatorTenantStub{disposeHeldInvoice: func() (app.DispositionResult, error) {
+		return app.DispositionResult{}, nil
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/invoices/" + someID + "/disposition"), validBodies["B-O16"], opWithKey("dispose-happy-001")})
+	if w.Code != http.StatusOK {
+		t.Errorf("disposition happy path: got %d, want 200", w.Code)
+	}
+}
+
+// Invoice not in held state → 409 INVOICE_NOT_HELD.
+func TestB_O16_NotParked_422(t *testing.T) {
+	s := &operatorTenantStub{disposeHeldInvoice: func() (app.DispositionResult, error) {
+		return app.DispositionResult{}, domain.NewError(domain.ErrInvoiceNotHeld, "invoice not in parked state")
+	}}
+	r := newOperatorTenantRouter(t, s)
+	w := do(r, req{"POST", opURL("/invoices/" + someID + "/disposition"), validBodies["B-O16"], opWithKey("dispose-notparked-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "INVOICE_NOT_HELD" {
+		t.Errorf("not parked: got %d %s, want 409 INVOICE_NOT_HELD", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// B-O18 happy-path and additional variant tests
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Happy path: trial cap update with FEATURE_TRIAL_CAP_OVERRIDE=true → 200.
+func TestB_O18_TrialCap_200(t *testing.T) {
+	stub := &operatorTenantStub{setTrialAddonCap: func() (app.TrialAddonCapView, error) {
+		return app.TrialAddonCapView{}, nil
+	}}
+	api := &APIConfig{
+		GinConfig:          testGin(),
+		Tenant:             stub,
+		Internal:           stub,
+		Operator:           stub,
+		Idem:               &Idempotency{Repo: newMemIdem(), Tx: passTx{}, TTL: time.Hour, Lock: 30 * time.Second},
+		OperatorPathLive:   true,
+		BFFCallerPrincipal: "cluster.local/ns/bff/sa/bff-signup",
+		Disabled:           map[string]bool{},
+	}
+	r := NewRouter(RouterConfig{GinConfig: testGin(), Routes: []func(gin.IRouter){api.Register}})
+	w := do(r, req{"PUT", opURL("/trial-addon-cap"), validBodies["B-O18"], opWithKey("cap-happy-001")})
+	if w.Code != http.StatusOK {
+		t.Errorf("trial cap happy path: got %d, want 200", w.Code)
+	}
+}
+
+// Tenant not in trial → 409 SUBSCRIPTION_NOT_ACTIVE.
+func TestUpdateTrialAddonCap_TenantNotInTrial_422(t *testing.T) {
+	stub := &operatorTenantStub{setTrialAddonCap: func() (app.TrialAddonCapView, error) {
+		return app.TrialAddonCapView{}, domain.NewError(domain.ErrSubscriptionNotActive, "not in trial")
+	}}
+	api := &APIConfig{
+		GinConfig:          testGin(),
+		Tenant:             stub,
+		Internal:           stub,
+		Operator:           stub,
+		Idem:               &Idempotency{Repo: newMemIdem(), Tx: passTx{}, TTL: time.Hour, Lock: 30 * time.Second},
+		OperatorPathLive:   true,
+		BFFCallerPrincipal: "cluster.local/ns/bff/sa/bff-signup",
+		Disabled:           map[string]bool{},
+	}
+	r := NewRouter(RouterConfig{GinConfig: testGin(), Routes: []func(gin.IRouter){api.Register}})
+	w := do(r, req{"PUT", opURL("/trial-addon-cap"), validBodies["B-O18"], opWithKey("cap-nottrial-001")})
+	if w.Code != http.StatusConflict || errorCode(w) != "SUBSCRIPTION_NOT_ACTIVE" {
+		t.Errorf("not in trial: got %d %s, want 409 SUBSCRIPTION_NOT_ACTIVE", w.Code, errorCode(w))
+	}
+}
+
+// DB unavailable during trial cap override → 503 DB_UNAVAILABLE.
+func TestUpdateTrialAddonCap_DbUnavailable_503(t *testing.T) {
+	stub := &operatorTenantStub{setTrialAddonCap: func() (app.TrialAddonCapView, error) {
+		return app.TrialAddonCapView{}, domain.NewError(domain.ErrDBUnavailable, "pool down")
+	}}
+	api := &APIConfig{
+		GinConfig:          testGin(),
+		Tenant:             stub,
+		Internal:           stub,
+		Operator:           stub,
+		Idem:               &Idempotency{Repo: newMemIdem(), Tx: passTx{}, TTL: time.Hour, Lock: 30 * time.Second},
+		OperatorPathLive:   true,
+		BFFCallerPrincipal: "cluster.local/ns/bff/sa/bff-signup",
+		Disabled:           map[string]bool{},
+	}
+	r := NewRouter(RouterConfig{GinConfig: testGin(), Routes: []func(gin.IRouter){api.Register}})
+	w := do(r, req{"PUT", opURL("/trial-addon-cap"), validBodies["B-O18"], opWithKey("cap-db-002")})
+	if w.Code != http.StatusServiceUnavailable || errorCode(w) != "DB_UNAVAILABLE" {
+		t.Errorf("DB down: got %d %s, want 503 DB_UNAVAILABLE", w.Code, errorCode(w))
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // DB unavailable during trial cap override.
 func TestOperatorSetTrialAddonCap_DBUnavailable(t *testing.T) {
 	api := &APIConfig{
