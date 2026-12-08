@@ -91,6 +91,79 @@ func TestGetSubscription_NoAccount(t *testing.T) {
 	}
 }
 
+// newSubViewService creates a Service pre-wired to reach inFlight:
+// Subs.Item and Prices.Get succeed; additional opts are applied after.
+func newSubViewService(opts ...func(*Service)) *Service {
+	return buildService(append([]func(*Service){
+		func(s *Service) {
+			s.Subs = &stubSubs{item: domain.SubscriptionItem{PriceID: "p1", Quantity: 5}}
+			s.Prices = &stubPrices{price: domain.PlanPrice{UnitAmountMinor: 100, Currency: "USD"}}
+		},
+	}, opts...)...)
+}
+
+func subViewSub() domain.Subscription {
+	return domain.Subscription{TenantID: tenantA, Status: domain.StatusActive, BillingSubscriptionID: "sub_1"}
+}
+
+// TestInFlight_ChangesOpenError covers line 95: when Changes.Open fails inside
+// inFlight, the error propagates through subscriptionView.
+func TestInFlight_ChangesOpenError(t *testing.T) {
+	changesErr := errors.New("changes open error")
+	s := newSubViewService(func(s *Service) {
+		s.Changes = &stubChanges{err: changesErr}
+	})
+	_, err := s.subscriptionView(context.Background(), Caller{}, subViewSub(), nil)
+	if !errors.Is(err, changesErr) {
+		t.Fatalf("expected changes error, got %v", err)
+	}
+}
+
+// TestInFlight_SchedulesOpenError covers line 105: when Schedules.Open fails
+// inside inFlight (after Changes.Open succeeds), the error propagates.
+func TestInFlight_SchedulesOpenError(t *testing.T) {
+	schedsErr := errors.New("schedules open error")
+	s := newSubViewService(func(s *Service) {
+		s.Changes = &stubChanges{found: false}
+		s.Schedules = &stubSchedules{err: schedsErr}
+	})
+	_, err := s.subscriptionView(context.Background(), Caller{}, subViewSub(), nil)
+	if !errors.Is(err, schedsErr) {
+		t.Fatalf("expected schedules error, got %v", err)
+	}
+}
+
+// TestInFlight_SeatPurchasesOpenError covers line 111: when SeatPurchases.Open
+// fails inside inFlight (after Changes and Schedules succeed), the error propagates.
+func TestInFlight_SeatPurchasesOpenError(t *testing.T) {
+	seatsErr := errors.New("seat purchases open error")
+	s := newSubViewService(func(s *Service) {
+		s.Changes = &stubChanges{found: false}
+		s.Schedules = &stubSchedules{found: false}
+		s.SeatPurchases = &stubSeatPurchases{err: seatsErr}
+	})
+	_, err := s.subscriptionView(context.Background(), Caller{}, subViewSub(), nil)
+	if !errors.Is(err, seatsErr) {
+		t.Fatalf("expected seat error, got %v", err)
+	}
+}
+
+// TestInFlight_AddonsListError covers line 118: when Addons.List fails inside
+// inFlight (after all earlier steps succeed), the error propagates.
+func TestInFlight_AddonsListError(t *testing.T) {
+	addonsErr := errors.New("addons list error")
+	s := newSubViewService(func(s *Service) {
+		s.Changes = &stubChanges{found: false}
+		s.Schedules = &stubSchedules{found: false}
+		s.SeatPurchases = &stubSeatPurchases{}
+		s.Addons = &stubAddons{err: addonsErr}
+	})
+	_, err := s.subscriptionView(context.Background(), Caller{}, subViewSub(), nil)
+	if !errors.Is(err, addonsErr) {
+		t.Fatalf("expected addons error, got %v", err)
+	}
+}
+
 // TestSubscriptionView_LockError covers the inFlight lock-error path: when
 // Lock.LockTenant fails inside inFlight (called from subscriptionView), the
 // error is propagated. Must get past Subs.Item and Prices.Get first.
