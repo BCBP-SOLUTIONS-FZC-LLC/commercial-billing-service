@@ -239,6 +239,67 @@ func TestTrialAccountSuspensionNotApplied(t *testing.T) {
 	}
 }
 
+// TestHandle_LockError covers the error return at line 92 of lifecycle_consumer.go:
+// when LockTenant returns an error, Handle propagates it.
+func TestHandle_LockError(t *testing.T) {
+	lockErr := errors.New("lock timeout")
+	c, _, _, _ := newLifecycle(&domain.BillingAccount{TenantID: tenantA, IAMLifecycle: domain.LifecycleActive}, nil)
+	c.Lock = &failLock{err: lockErr}
+	err := c.Handle(context.Background(), ev("e1", EventTenantSuspended, now.Add(-time.Minute)))
+	if !errors.Is(err, lockErr) {
+		t.Fatalf("expected lock error, got %v", err)
+	}
+}
+
+type failLock struct{ err error }
+
+func (f *failLock) LockTenant(_ context.Context, _ string) error { return f.err }
+
+// TestHandle_AccountForUpdateError covers the error return at line 118: when
+// AccountForUpdate returns a DB error, Handle propagates it.
+func TestHandle_AccountForUpdateError(t *testing.T) {
+	dbErr := errors.New("db error on AccountForUpdate")
+	c, _, _, _ := newLifecycle(nil, nil)
+	c.Accounts = &fakeAccountsWithUpdateErr{err: dbErr}
+	err := c.Handle(context.Background(), ev("e2", EventTenantSuspended, now.Add(-time.Minute)))
+	if !errors.Is(err, dbErr) {
+		t.Fatalf("expected db error, got %v", err)
+	}
+}
+
+// fakeAccountsWithUpdateErr wraps fakeAccounts to make AccountForUpdate fail.
+type fakeAccountsWithUpdateErr struct {
+	fakeAccounts
+	err error
+}
+
+func (f *fakeAccountsWithUpdateErr) AccountForUpdate(_ context.Context, _ string) (domain.BillingAccount, bool, error) {
+	return domain.BillingAccount{}, false, f.err
+}
+
+// TestHandle_AccountNotFound covers the SkipNoAccount path at line 126: when
+// AccountForUpdate returns found=false, the event is skipped (no error).
+func TestHandle_AccountNotFound(t *testing.T) {
+	c, _, _, log := newLifecycle(nil, nil)
+	c.Accounts = &fakeAccountsNotFound{}
+	err := c.Handle(context.Background(), ev("e3", EventTenantSuspended, now.Add(-time.Minute)))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(log.msgs) == 0 {
+		t.Error("expected skip to be logged when account not found")
+	}
+}
+
+// fakeAccountsNotFound always returns found=false from AccountForUpdate.
+type fakeAccountsNotFound struct {
+	fakeAccounts
+}
+
+func (f *fakeAccountsNotFound) AccountForUpdate(_ context.Context, _ string) (domain.BillingAccount, bool, error) {
+	return domain.BillingAccount{}, false, nil
+}
+
 // TestCheckLapse_NilSubs covers the early-return branch of checkLapse when
 // the consumer has no Subs repo (no subscription to check).
 func TestCheckLapse_NilSubs(t *testing.T) {
