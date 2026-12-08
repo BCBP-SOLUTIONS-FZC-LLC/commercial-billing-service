@@ -1103,3 +1103,22 @@ func TestRefund_ExceedsPaid(t *testing.T) {
 		t.Errorf("expected addRefErr, got %v", err)
 	}
 }
+
+// TestRefundMeta_EmptyUserID covers the webhookMeta() return branch of
+// refundMeta: when the caller has no UserID (e.g. saga worker path), the
+// function returns webhookMeta instead of metaFor(c).
+func TestRefundMeta_EmptyUserID(t *testing.T) {
+	meta := refundMeta(Caller{UserID: ""})
+	// The result is a valid EventMeta (no panic, non-zero value).
+	if meta == (port.EventMeta{}) {
+		t.Error("refundMeta with empty UserID returned zero EventMeta")
+	}
+}
+
+// TestRefundMeta_WithUserID covers the metaFor(c) branch.
+func TestRefundMeta_WithUserID(t *testing.T) {
+	meta := refundMeta(Caller{UserID: "op-123", TenantID: tenantA})
+	if meta == (port.EventMeta{}) {
+		t.Error("refundMeta with UserID returned zero EventMeta")
+	}
+}

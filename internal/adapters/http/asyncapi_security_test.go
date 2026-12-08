@@ -326,6 +326,48 @@ func TestAsyncAPIPageAllEnvsAndBranches(t *testing.T) {
 	}
 }
 
+// TestAsyncAPILongInfoDesc covers the truncation path in renderAsyncPage when
+// info.description exceeds 800 characters (line 297).
+func TestAsyncAPILongInfoDesc(t *testing.T) {
+	longSpec := `asyncapi: 3.0.0
+info:
+  title: "Long Desc Test"
+  version: "1.0"
+  description: "` + strings.Repeat("x", 850) + `"
+`
+	spec, err := readAsyncSpec([]byte(longSpec))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	var buf bytes.Buffer
+	renderAsyncPage(&buf, spec, "dev")
+	if !strings.Contains(buf.String(), "[truncated") {
+		t.Error("long description not truncated in renderAsyncPage")
+	}
+}
+
+// TestRenderAsyncPropsTableExtraProperties covers the !seen[k] path in
+// renderAsyncPropsTable (line 541): when Properties has keys not in
+// PropertyOrder, those keys are appended to the render list.
+func TestRenderAsyncPropsTableExtraProperties(t *testing.T) {
+	sc := &asyncSchema{
+		PropertyOrder: []string{"name"},
+		Properties: map[string]asyncProp{
+			"name":  {Type: "string", Desc: "primary"},
+			"extra": {Type: "integer", Desc: "not in order"},
+		},
+	}
+	var buf bytes.Buffer
+	renderAsyncPropsTable(&buf, sc, "TestSchema")
+	out := buf.String()
+	if !strings.Contains(out, "extra") {
+		t.Error("property not in PropertyOrder was not rendered")
+	}
+	if !strings.Contains(out, "name") {
+		t.Error("primary property not rendered")
+	}
+}
+
 // TestReadAsyncSpecError covers the error path of readAsyncSpec: invalid YAML
 // returns a parse error.
 func TestReadAsyncSpecError(t *testing.T) {

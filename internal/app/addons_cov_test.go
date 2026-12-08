@@ -9,6 +9,16 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/domain"
 )
 
+// TestKeyInUse_KeyTakenError covers the true branch of keyInUse: when the error
+// IS ErrIdempotencyKeyTaken, it maps to ErrRequestInProgress.
+func TestKeyInUse_KeyTakenError(t *testing.T) {
+	err := keyInUse(port.ErrIdempotencyKeyTaken)
+	var de *domain.DomainError
+	if !errors.As(err, &de) || de.Code != domain.ErrRequestInProgress {
+		t.Fatalf("expected ErrRequestInProgress, got %v", err)
+	}
+}
+
 // TestKeyInUse_NonKeyTakenError covers the pass-through branch of keyInUse:
 // when the error is NOT ErrIdempotencyKeyTaken it is returned unchanged.
 func TestKeyInUse_NonKeyTakenError(t *testing.T) {
