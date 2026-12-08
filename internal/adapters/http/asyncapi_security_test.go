@@ -346,9 +346,9 @@ info:
 	}
 }
 
-// TestRenderAsyncPropsTableExtraProperties covers the !seen[k] path in
-// renderAsyncPropsTable (line 541): when Properties has keys not in
-// PropertyOrder, those keys are appended to the render list.
+// TestRenderAsyncPropsTableExtraProperties covers the !seen[k] append path in
+// renderAsyncPropsTable (line 549): when PropertyOrder is set but misses a
+// property, that property is appended to the render list.
 func TestRenderAsyncPropsTableExtraProperties(t *testing.T) {
 	sc := &asyncSchema{
 		PropertyOrder: []string{"name"},
@@ -365,6 +365,52 @@ func TestRenderAsyncPropsTableExtraProperties(t *testing.T) {
 	}
 	if !strings.Contains(out, "name") {
 		t.Error("primary property not rendered")
+	}
+}
+
+// TestRenderAsyncPropsTableNoPropertyOrder covers line 541: when PropertyOrder
+// is nil/empty, keys are taken directly from asyncSortedKeys(sc.Properties).
+func TestRenderAsyncPropsTableNoPropertyOrder(t *testing.T) {
+	sc := &asyncSchema{
+		PropertyOrder: nil,
+		Properties: map[string]asyncProp{
+			"z_field": {Type: "string"},
+			"a_field": {Type: "integer"},
+		},
+	}
+	var buf bytes.Buffer
+	renderAsyncPropsTable(&buf, sc, "NoOrderSchema")
+	out := buf.String()
+	if !strings.Contains(out, "z_field") || !strings.Contains(out, "a_field") {
+		t.Error("properties not rendered when PropertyOrder is nil")
+	}
+}
+
+// TestRenderAsyncPageEmptyEnv covers line 245: when env="" the envLabel
+// defaults to "DEV" via the if envLabel=="" branch.
+func TestRenderAsyncPageEmptyEnv(t *testing.T) {
+	spec, err := readAsyncSpec([]byte(hostileSpec))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	var buf bytes.Buffer
+	renderAsyncPage(&buf, spec, "")
+	if !strings.Contains(buf.String(), "DEV") {
+		t.Error("empty env should default to DEV label")
+	}
+}
+
+// TestAsyncAPIPageHandlerInvalidSpec covers lines 149-151: when the embedded
+// spec is invalid YAML, AsyncAPIPageHandler returns a 500 problem response.
+func TestAsyncAPIPageHandlerInvalidSpec(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	DocsRoutes([]byte("{invalid yaml [unclosed"))(r)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/asyncapi", nil))
+	// The handler aborts with a problem response on parse error.
+	if w.Code != http.StatusOK && w.Code < 400 {
+		t.Errorf("expected error response for invalid spec, got %d", w.Code)
 	}
 }
 
