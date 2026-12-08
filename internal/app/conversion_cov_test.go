@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/app/port"
@@ -89,3 +90,25 @@ func TestGetSubscription_NoAccount(t *testing.T) {
 		t.Errorf("expected status \"none\", got %q", view.Status)
 	}
 }
+
+// TestSubscriptionView_LockError covers the inFlight lock-error path: when
+// Lock.LockTenant fails inside inFlight (called from subscriptionView), the
+// error is propagated. Must get past Subs.Item and Prices.Get first.
+func TestSubscriptionView_LockError(t *testing.T) {
+	lockErr := errors.New("lock error in inFlight")
+	s := buildService(func(s *Service) {
+		s.Subs = &stubSubs{item: domain.SubscriptionItem{PriceID: "p1", Quantity: 5}}
+		s.Prices = &stubPrices{price: domain.PlanPrice{UnitAmountMinor: 100, Currency: "USD"}}
+		s.Lock = &fakeLockErr{err: lockErr}
+	})
+	sub := domain.Subscription{TenantID: tenantA, Status: domain.StatusActive, BillingSubscriptionID: "sub_1"}
+	_, err := s.subscriptionView(context.Background(), Caller{}, sub, nil)
+	if !errors.Is(err, lockErr) {
+		t.Fatalf("expected lock error from inFlight, got %v", err)
+	}
+}
+
+// fakeLockErr always fails LockTenant.
+type fakeLockErr struct{ err error }
+
+func (f *fakeLockErr) LockTenant(_ context.Context, _ string) error { return f.err }

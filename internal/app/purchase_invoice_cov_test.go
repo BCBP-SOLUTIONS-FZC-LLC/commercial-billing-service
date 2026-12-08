@@ -328,3 +328,15 @@ func TestInvoicePaysFor_NotPaid(t *testing.T) {
 		t.Error("invoicePaysFor should return false for non-paid invoice")
 	}
 }
+
+// TestCloseInvoice_ManualProvider covers line 64 of purchase_invoice.go: when
+// the provider is "manual", closeInvoice returns an empty purchaseInvoice
+// immediately without calling any provider.
+func TestCloseInvoice_ManualProvider(t *testing.T) {
+	s := buildService()
+	target := invoiceTarget{TenantID: tenantA, PurchaseID: "p1"}
+	result, err := s.closeInvoice(context.Background(), manualProvider, nil, target, "key:p1:void")
+	if err != nil || result.ID != "" {
+		t.Errorf("manual provider: expected empty result, got %+v %v", result, err)
+	}
+}

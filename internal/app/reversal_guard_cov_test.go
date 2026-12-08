@@ -268,3 +268,29 @@ func TestEmitCoreBoundEventRefundPendingSagaBlocked(t *testing.T) {
 		t.Fatalf("emit with refund-pending saga: got %v, want errConversionUnwinding", err)
 	}
 }
+
+// TestSagaCloseRefunded_SagasGetError covers line 173 of operator_conversion.go:
+// when Sagas.Get returns a repo error, sagaCloseRefunded propagates it.
+func TestSagaCloseRefunded_SagasGetError(t *testing.T) {
+	sagaErr := errors.New("saga repo error")
+	s := buildService(func(s *Service) {
+		s.Sagas = &stubSagas{err: sagaErr}
+	})
+	_, err := s.sagaCloseRefunded(context.Background(), Caller{TenantID: tenantA}, tenantA, "saga_1", SagaActionRequest{Reason: "test"})
+	if !errors.Is(err, sagaErr) {
+		t.Fatalf("expected saga error, got %v", err)
+	}
+}
+
+// TestSagaCloseRefunded_SagaNotFound covers line 176 of operator_conversion.go:
+// when Sagas.Get returns found=false, sagaCloseRefunded returns ErrSagaNotFound.
+func TestSagaCloseRefunded_SagaNotFound(t *testing.T) {
+	s := buildService(func(s *Service) {
+		s.Sagas = &stubSagas{found: false}
+	})
+	_, err := s.sagaCloseRefunded(context.Background(), Caller{TenantID: tenantA}, tenantA, "saga_1", SagaActionRequest{Reason: "test"})
+	var de *domain.DomainError
+	if !errors.As(err, &de) || de.Code != domain.ErrSagaNotFound {
+		t.Fatalf("expected ErrSagaNotFound, got %v", err)
+	}
+}
