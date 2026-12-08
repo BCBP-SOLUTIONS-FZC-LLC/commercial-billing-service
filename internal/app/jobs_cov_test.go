@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/app/port"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/domain"
 )
 
 // ── ExpireStale ─────────────────────────────────────────────────────────────
@@ -139,6 +140,27 @@ func TestMinimisePII_RepoError(t *testing.T) {
 }
 
 // ── RunLifecycleFollowUps (job entry-point from jobs.go perspective) ────────
+
+// TestPriceAtRenewal_NilCurrentPeriodEnd covers line 221 of jobs.go: when the
+// subscription has no CurrentPeriodEnd, priceAtRenewal returns the current
+// price without looking up plan changes.
+func TestPriceAtRenewal_NilCurrentPeriodEnd(t *testing.T) {
+	s := buildService(func(s *Service) {
+		s.Prices = &stubPrices{
+			price: domain.PlanPrice{PriceID: "p1", Plan: domain.PlanStarter, Currency: "USD", UnitAmountMinor: 1000},
+			found: true,
+		}
+	})
+	sub := domain.Subscription{Plan: domain.PlanStarter, TenantID: tenantA, CurrentPeriodEnd: nil}
+	item := domain.SubscriptionItem{PriceID: "p1", Quantity: 5}
+	price, err := s.priceAtRenewal(context.Background(), sub, item)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if price.PriceID != "p1" {
+		t.Errorf("expected price p1, got %q", price.PriceID)
+	}
+}
 
 // TestRunLifecycleFollowUps_NoFollowUps_Jobs is an additional smoke-test from
 // the jobs angle: the follow-up loop returns immediately with 0 when the

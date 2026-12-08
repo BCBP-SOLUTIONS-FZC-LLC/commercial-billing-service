@@ -1122,3 +1122,42 @@ func TestRefundMeta_WithUserID(t *testing.T) {
 		t.Error("refundMeta with UserID returned zero EventMeta")
 	}
 }
+
+// TestIssueAdjustment_AdjustmentByKeyError covers line 43: when
+// Money.AdjustmentByKey returns a repo error, issueAdjustment propagates it.
+// Must get past: account lookup, currency match, amount validation.
+func TestIssueAdjustment_AdjustmentByKeyError(t *testing.T) {
+	keyErr := errors.New("adjustment key lookup error")
+	s := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: &domain.BillingAccount{TenantID: tenantA, Currency: "USD"}}
+		s.Money = &stubMoney{err: keyErr}
+	})
+	_, err := s.IssueAdjustment(context.Background(), Caller{TenantID: tenantA, UserID: "op"}, tenantA, AdjustmentRequest{
+		Kind:        "credit",
+		Amount:      Money{AmountMinor: 100, Currency: "USD"},
+		Description: "test description here",
+		Reason:      "test reason for adjustment",
+	})
+	if !errors.Is(err, keyErr) {
+		t.Fatalf("expected AdjustmentByKey error, got %v", err)
+	}
+}
+
+// TestRefund_RefundByKeyError covers line 156: when Money.RefundByKey returns
+// a repo error, refund propagates it. Must get past account lookup.
+func TestRefund_RefundByKeyError(t *testing.T) {
+	keyErr := errors.New("refund key lookup error")
+	s := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: &domain.BillingAccount{TenantID: tenantA, Currency: "USD"}}
+		s.Money = &stubMoney{err: keyErr}
+	})
+	_, err := s.IssueRefund(context.Background(), Caller{TenantID: tenantA, UserID: "op"}, tenantA, RefundRequest{
+		InvoiceID: "inv_1",
+		Amount:    Money{AmountMinor: 100, Currency: "USD"},
+		Category:  "billing_error",
+		Reason:    "test reason for refund",
+	})
+	if !errors.Is(err, keyErr) {
+		t.Fatalf("expected RefundByKey error, got %v", err)
+	}
+}
