@@ -372,13 +372,33 @@ func TestStartReconciliation_WindowTooLarge(t *testing.T) {
 	}
 }
 
+// countingChanges returns an error only on the Nth call to Open, so that
+// subscriptionView's call (call 1) succeeds and GetSubscriptionDetail's
+// explicit call (call 2 at line 82) is the one that fails.
+type countingChanges struct {
+	stubChanges
+	failAfter int
+	calls     int
+	failErr   error
+}
+
+func (c *countingChanges) Open(ctx context.Context, tenantID string) (domain.PlanChangeRequest, bool, error) {
+	c.calls++
+	if c.calls > c.failAfter {
+		return domain.PlanChangeRequest{}, false, c.failErr
+	}
+	return c.stubChanges.Open(ctx, tenantID)
+}
+
 // TestGetSubscriptionDetail_ChangesError covers the error return when
-// Changes.Open fails (line 83 of operator_views.go). Uses buildDetailService
-// which properly wires subscriptionView so the function reaches Changes.Open.
+// Changes.Open fails at line 83 of operator_views.go.
+// subscriptionView (conversion.go:94) calls Changes.Open first (call 1 —
+// must succeed). GetSubscriptionDetail then calls it again at line 82 (call 2
+// — must fail). countingChanges lets the first call pass and fails the second.
 func TestGetSubscriptionDetail_ChangesError(t *testing.T) {
 	changesErr := errors.New("changes repo error")
 	svc := buildDetailService(func(s *Service) {
-		s.Changes = &stubChanges{err: changesErr}
+		s.Changes = &countingChanges{failAfter: 1, failErr: changesErr}
 	})
 	_, err := svc.GetSubscriptionDetail(context.Background(), Caller{}, tenantA)
 	if !errors.Is(err, changesErr) {
@@ -386,13 +406,27 @@ func TestGetSubscriptionDetail_ChangesError(t *testing.T) {
 	}
 }
 
+// scheduleLatestErr embeds stubSchedules (so Open succeeds) but overrides
+// Latest to return an error — isolating the Schedules.Latest failure at
+// operator_views.go line 103 from the Schedules.Open call in subscriptionView.
+type scheduleLatestErr struct {
+	stubSchedules
+	latestErr error
+}
+
+func (s *scheduleLatestErr) Latest(_ context.Context, _ string) (domain.SeatChangeSchedule, bool, error) {
+	return domain.SeatChangeSchedule{}, false, s.latestErr
+}
+
 // TestGetSubscriptionDetail_SchedulesError covers the error return when
-// Schedules.Latest fails (line 89 of operator_views.go).
+// Schedules.Latest fails at line 103 of operator_views.go.
+// subscriptionView uses Schedules.Open (a different method, must succeed);
+// only the Schedules.Latest at line 103 should fail.
 func TestGetSubscriptionDetail_SchedulesError(t *testing.T) {
 	schedsErr := errors.New("schedules repo error")
 	svc := buildDetailService(func(s *Service) {
-		s.Changes = &stubChanges{found: false}
-		s.Schedules = &stubSchedules{err: schedsErr}
+		s.Changes = &countingChanges{failAfter: 1}
+		s.Schedules = &scheduleLatestErr{latestErr: schedsErr}
 	})
 	_, err := svc.GetSubscriptionDetail(context.Background(), Caller{}, tenantA)
 	if !errors.Is(err, schedsErr) {
