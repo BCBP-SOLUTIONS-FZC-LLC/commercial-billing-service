@@ -9,6 +9,22 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/domain"
 )
 
+// TestKeyInUse_NonKeyTakenError covers the pass-through branch of keyInUse:
+// when the error is NOT ErrIdempotencyKeyTaken it is returned unchanged.
+func TestKeyInUse_NonKeyTakenError(t *testing.T) {
+	orig := errors.New("some other error")
+	if got := keyInUse(orig); got != orig {
+		t.Errorf("expected original error, got %v", got)
+	}
+}
+
+// TestKeyInUse_NilError covers the nil pass-through (keyInUse(nil)==nil).
+func TestKeyInUse_NilError(t *testing.T) {
+	if got := keyInUse(nil); got != nil {
+		t.Errorf("expected nil, got %v", got)
+	}
+}
+
 // ownerCaller returns a Caller that holds commercial.payment_method.manage
 // (tenant_owner role grants all permissions).
 func ownerCaller() Caller {

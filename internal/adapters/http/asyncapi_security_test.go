@@ -203,6 +203,88 @@ func TestAsyncAPITypeHTMLBranches(t *testing.T) {
 	}
 }
 
+// TestAsyncPropTypeArrayScalar covers the array<scalar> branch of asyncPropType
+// (p.Type=="array" && Items.Type!="") which requires a spec with inline array
+// item types rather than $ref items.
+func TestAsyncPropTypeArrayScalar(t *testing.T) {
+	p := &asyncProp{Type: "array", Items: &asyncProp{Type: "string"}}
+	if got := asyncPropType(p); got != "array<string>" {
+		t.Errorf("array<string>: got %q", got)
+	}
+	p2 := &asyncProp{Type: "array", Items: &asyncProp{Type: "integer"}}
+	if got := asyncPropType(p2); got != "array<integer>" {
+		t.Errorf("array<integer>: got %q", got)
+	}
+}
+
+// TestRenderAsyncPropsTableRequiredAndEnum covers the required-fields marker
+// and enum rendering branches of renderAsyncPropsTable, plus the
+// description-truncation path (>200 chars).
+func TestRenderAsyncPropsTableRequiredAndEnum(t *testing.T) {
+	sc := &asyncSchema{
+		Required:      []string{"tenant_id"},
+		PropertyOrder: []string{"tenant_id", "status"},
+		Properties: map[string]asyncProp{
+			"tenant_id": {Type: "string", Desc: strings.Repeat("x", 210)},
+			"status":    {Type: "string", Enum: []string{"active", "paused", "ended"}},
+		},
+	}
+	var buf bytes.Buffer
+	renderAsyncPropsTable(&buf, sc, "TestSchema")
+	out := buf.String()
+	if !strings.Contains(out, "required") {
+		t.Error("required marker missing")
+	}
+	if !strings.Contains(out, "active") || !strings.Contains(out, "paused") {
+		t.Error("enum values missing")
+	}
+	if !strings.Contains(out, "…") {
+		t.Error("long description not truncated")
+	}
+}
+
+// TestAsyncSNSEventTypeEventTypeLowercase covers the lowercase event_type path
+// in asyncSNSEventType (the fallback when EventType is not found). The binding
+// must be on a message, not a channel.
+func TestAsyncSNSEventTypeEventTypeLowercase(t *testing.T) {
+	const specWithLowercase = `asyncapi: 3.0.0
+info: {title: t, version: "1"}
+components:
+  messages:
+    TenantReactivated:
+      name: TenantReactivated
+      bindings:
+        sns:
+          messageAttributes:
+            event_type:
+              value: TenantReactivated
+  schemas:
+    Empty:
+      type: object
+      properties: {}
+`
+	spec, err := readAsyncSpec([]byte(specWithLowercase))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	var buf bytes.Buffer
+	renderAsyncPage(&buf, spec, "dev")
+	if !strings.Contains(buf.String(), "TenantReactivated") {
+		t.Error("lowercase event_type value not in rendered output")
+	}
+}
+
+// TestAsyncPropsTableNoProperties covers the empty-schema path that emits
+// "No properties." text.
+func TestAsyncPropsTableNoProperties(t *testing.T) {
+	var buf bytes.Buffer
+	renderAsyncPropsTable(&buf, &asyncSchema{}, "empty")
+	if !strings.Contains(buf.String(), "No properties") {
+		t.Error("empty schema: 'No properties.' not rendered")
+	}
+	renderAsyncPropsTable(&buf, nil, "nil")
+}
+
 // Both documentation pages send a strict header set: no referrer, no framing,
 // no <base>/form targets; /asyncapi loads nothing from another origin; the
 // Swagger page admits only the pinned swagger-ui-dist path, with SRI on every

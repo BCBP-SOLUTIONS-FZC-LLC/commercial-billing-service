@@ -459,3 +459,46 @@ func TestCancelPlanChange_ProviderReleaseError(t *testing.T) {
 		t.Fatal("CancelPlanChange: expected error when provider release fails, got nil")
 	}
 }
+
+// TestReloadUpgrade_NotFound covers the !found branch of reloadUpgrade: when
+// the plan change request no longer exists, ErrInternal is returned.
+func TestReloadUpgrade_NotFound(t *testing.T) {
+	s := buildService(func(s *Service) {
+		s.Changes = &stubChanges{found: false}
+	})
+	req := domain.PlanChangeRequest{TenantID: tenantA, ChangeID: "chg_1"}
+	_, _, err := s.reloadUpgrade(context.Background(), req)
+	var de *domain.DomainError
+	if !errors.As(err, &de) || de.Code != domain.ErrInternal {
+		t.Fatalf("expected ErrInternal, got %v", err)
+	}
+}
+
+// TestReloadUpgrade_RepoError covers the error propagation path.
+func TestReloadUpgrade_RepoError(t *testing.T) {
+	repoErr := errors.New("db error")
+	s := buildService(func(s *Service) {
+		s.Changes = &stubChanges{err: repoErr}
+	})
+	req := domain.PlanChangeRequest{TenantID: tenantA, ChangeID: "chg_1"}
+	_, _, err := s.reloadUpgrade(context.Background(), req)
+	if !errors.Is(err, repoErr) {
+		t.Fatalf("expected repo error, got %v", err)
+	}
+}
+
+// TestReloadUpgrade_PendingPayment verifies the isPendingPayment return value
+// when the change is found with status pending_payment.
+func TestReloadUpgrade_PendingPayment(t *testing.T) {
+	s := buildService(func(s *Service) {
+		s.Changes = &stubChanges{
+			change: domain.PlanChangeRequest{TenantID: tenantA, ChangeID: "chg_1", Status: domain.ChangePendingPayment},
+			found:  true,
+		}
+	})
+	req := domain.PlanChangeRequest{TenantID: tenantA, ChangeID: "chg_1"}
+	_, isPending, err := s.reloadUpgrade(context.Background(), req)
+	if err != nil || !isPending {
+		t.Fatalf("expected isPending=true, err=nil; got isPending=%v err=%v", isPending, err)
+	}
+}

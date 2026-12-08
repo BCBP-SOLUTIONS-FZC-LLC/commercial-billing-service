@@ -371,3 +371,20 @@ func TestStartReconciliation_WindowTooLarge(t *testing.T) {
 		t.Errorf("unexpected code: %s", de.Code)
 	}
 }
+
+// TestInt64Field covers the float64 and int branches (the int64 branch is
+// already exercised by operator_views integration tests).
+func TestInt64Field_AllBranches(t *testing.T) {
+	if v, ok := int64Field(float64(42.9)); !ok || v != 42 {
+		t.Errorf("float64: got (%d,%v), want (42,true)", v, ok)
+	}
+	if v, ok := int64Field(int(99)); !ok || v != 99 {
+		t.Errorf("int: got (%d,%v), want (99,true)", v, ok)
+	}
+	if v, ok := int64Field(int64(7)); !ok || v != 7 {
+		t.Errorf("int64: got (%d,%v), want (7,true)", v, ok)
+	}
+	if _, ok := int64Field("string"); ok {
+		t.Error("string: expected ok=false")
+	}
+}

@@ -21,6 +21,32 @@ func (c *captureLogger) Error(m string, f map[string]any) { c.put("error", m, f)
 // the written line holds no secret, client_secret, e-mail address,
 // export_s3_key or TenantReactivated.reason, and a payment-method id keeps
 // only its last 4 characters. Operational fields pass unchanged.
+// TestRedactingLoggerNilNext covers the nil-next branch: RedactingLogger(nil)
+// must return a nopLogger without panicking.
+func TestRedactingLoggerNilNext(t *testing.T) {
+	log := RedactingLogger(nil, "salt")
+	if log == nil {
+		t.Fatal("nil logger returned")
+	}
+	log.Debug("d", nil)
+	log.Info("i", nil)
+	log.Warn("w", nil)
+	log.Error("e", nil)
+}
+
+// TestLastFourShortString covers the len(s)<=4 branch: short strings are
+// entirely redacted rather than showing the last four chars.
+func TestLastFourShortString(t *testing.T) {
+	for _, s := range []string{"", "a", "abc", "abcd"} {
+		if got := lastFour(s); got != "[REDACTED]" {
+			t.Errorf("lastFour(%q)=%q, want [REDACTED]", s, got)
+		}
+	}
+	if got := lastFour("abcde"); got != "…bcde" {
+		t.Errorf("lastFour(5-char)=%q, want …bcde", got)
+	}
+}
+
 func TestRedactingLoggerGoldenLines(t *testing.T) {
 	c := &captureLogger{}
 	log := RedactingLogger(c, "env-salt")
