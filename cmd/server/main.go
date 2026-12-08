@@ -147,8 +147,13 @@ func run() int {
 	// Schema: in Kubernetes the migrate hook Job owns migrations and replicas
 	// run with RUN_MIGRATIONS=false (§12, §19.1); local runs may migrate here.
 	if cfg.RunMigrations {
+		migDSN, migDSNErr := pgadapter.MigrationDSN()
+		if migDSNErr != nil {
+			log.Error("migrate at startup: "+migDSNErr.Error(), nil)
+			return 1
+		}
 		migCtx, cancelMig := context.WithTimeout(context.Background(), cfg.MigrateTimeout)
-		err := pgadapter.MigrateSchema(migCtx, pgadapter.MigrationDSN(), log)
+		err := pgadapter.MigrateSchema(migCtx, migDSN, log)
 		cancelMig()
 		if err != nil {
 			log.Error("migrate at startup", map[string]any{"error": err.Error()})

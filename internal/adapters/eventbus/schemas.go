@@ -14,6 +14,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
@@ -175,4 +176,26 @@ func definition(fsys fs.FS, schemaName string) (string, error) {
 		return asciiEscape(buf.Bytes()), nil
 	}
 	return "", fmt.Errorf("%w: %s", ErrNoSchema, schemaName)
+}
+
+// asciiEscape writes every non-ASCII rune as \uXXXX (surrogate pairs above
+// U+FFFF), as Python's ensure_ascii does. Non-ASCII occurs only inside
+// JSON strings, so this is always valid JSON.
+func asciiEscape(b []byte) string {
+	var out strings.Builder
+	out.Grow(len(b))
+	for len(b) > 0 {
+		r, size := utf8.DecodeRune(b)
+		b = b[size:]
+		switch {
+		case r < utf8.RuneSelf:
+			out.WriteRune(r)
+		case r > 0xFFFF:
+			r -= 0x10000
+			_, _ = fmt.Fprintf(&out, "\\u%04x\\u%04x", 0xD800+(r>>10), 0xDC00+(r&0x3FF))
+		default:
+			_, _ = fmt.Fprintf(&out, "\\u%04x", r)
+		}
+	}
+	return out.String()
 }

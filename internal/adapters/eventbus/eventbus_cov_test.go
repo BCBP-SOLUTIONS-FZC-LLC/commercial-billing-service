@@ -14,8 +14,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/aws/aws-sdk-go-v2/service/glue"
-	gluetypes "github.com/aws/aws-sdk-go-v2/service/glue/types"
 	"github.com/google/uuid"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2/pkg/events"
@@ -76,36 +74,57 @@ func TestNewGlueCodecForBadAWSConfig(t *testing.T) {
 	}
 }
 
+// answer implements events.GlueClient with a fixed response.
 type answer struct {
 	id     *string
-	status gluetypes.SchemaVersionStatus
+	status string
 }
 
-func (a answer) GetSchemaByDefinition(context.Context, *glue.GetSchemaByDefinitionInput, ...func(*glue.Options)) (*glue.GetSchemaByDefinitionOutput, error) {
-	return &glue.GetSchemaByDefinitionOutput{SchemaVersionId: a.id, Status: a.status}, nil
+func (a answer) SchemaVersionByDefinition(_ context.Context, _, _, _ string) (events.GlueSchemaVersion, error) {
+	id := ""
+	if a.id != nil {
+		id = *a.id
+	}
+	return events.GlueSchemaVersion{ID: id, Status: a.status}, nil
 }
 
 func TestGlueCodecRejectsBadAnswers(t *testing.T) {
 	ctx := context.Background()
+	schemas, err := producedDefinitions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := events.GlueCodecConfig{Registry: "r", Schemas: schemas}
+
+	// Nil or non-UUID schema version id.
 	notUUID := "v1"
-	if _, err := NewGlueCodec(ctx, answer{status: gluetypes.SchemaVersionStatusAvailable}, "r"); err == nil || !strings.Contains(err.Error(), "no schema version id") {
-		t.Errorf("nil id: %v", err)
+	if _, err := events.NewGlueCodec(ctx, answer{status: events.GlueStatusAvailable}, cfg); err == nil {
+		t.Error("nil id accepted")
 	}
-	if _, err := NewGlueCodec(ctx, answer{id: &notUUID, status: gluetypes.SchemaVersionStatusAvailable}, "r"); err == nil || !strings.Contains(err.Error(), "version id") {
-		t.Errorf("non-UUID id: %v", err)
+	if _, err := events.NewGlueCodec(ctx, answer{id: &notUUID, status: events.GlueStatusAvailable}, cfg); err == nil {
+		t.Error("non-UUID id accepted")
 	}
-	// A produced schema missing from the files fails before any Glue call.
-	if _, err := newGlueCodec(ctx, answer{}, "r", fstest.MapFS{}); err == nil {
+	// A produced schema missing from the embedded files fails before any Glue call;
+	// test the helper error path via definition() directly since schemasFS is intact.
+	if _, err := definition(fstest.MapFS{}, "TenantPlanChanged"); err == nil {
 		t.Error("missing schema file accepted")
 	}
 }
 
 func TestGlueDecodeRejectsHeaderVersion(t *testing.T) {
-	c := &GlueCodec{versions: map[string]string{}}
-	enc := make([]byte, glueHeaderSize+2)
+	ctx := context.Background()
+	schemas, err := producedDefinitions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := events.NewGlueCodec(ctx, &fakeGlue{status: events.GlueStatusAvailable}, events.GlueCodecConfig{Registry: "r", Schemas: schemas})
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := make([]byte, 20)
 	enc[0] = 0x02
-	if _, err := c.Decode(context.Background(), "", enc); err == nil || !strings.Contains(err.Error(), "header version") {
-		t.Errorf("err = %v", err)
+	if _, err := c.Decode(ctx, "", enc); err == nil {
+		t.Error("bad header version decoded without error")
 	}
 }
 

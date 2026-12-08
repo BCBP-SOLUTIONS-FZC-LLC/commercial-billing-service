@@ -9,6 +9,19 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/app"
 )
 
+// TestJobsMap verifies the job map keys match the expected LLD job names.
+func TestJobsMap(t *testing.T) {
+	if _, ok := Jobs["saga-sweeper"]; !ok {
+		t.Error("Jobs map missing saga-sweeper")
+	}
+	if _, ok := Jobs["seat-renewal"]; !ok {
+		t.Error("Jobs map missing seat-renewal")
+	}
+	if _, ok := Jobs["trial-addon-report"]; !ok {
+		t.Error("Jobs map missing trial-addon-report")
+	}
+}
+
 // The CronJob list is LLD §13.2: eleven jobs, including pii-minimisation
 // (BIL-OPS-9), renewal-repricing (BIL-SUB-8) and trial-addon-report
 // (BL-OQ-32, rev 0.77).

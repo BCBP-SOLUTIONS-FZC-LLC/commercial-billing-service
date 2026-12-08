@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"time"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service/internal/app/port"
@@ -85,7 +84,7 @@ func inTx(ctx context.Context, pool *pgcommon.Pool, fn func(q querier) error) er
 	}))
 }
 
-// mapDBError turns availability and contention failures into the §17
+// mapDBError turns availability, contention, and privilege failures into §17
 // codes, and leaves domain errors and SQL integrity errors unchanged for the
 // caller to classify.
 func mapDBError(err error) error {
@@ -102,21 +101,17 @@ func mapDBError(err error) error {
 		return &domain.DomainError{Code: domain.ErrRequestTimeout, Message: "database statement or request timeout", Cause: err}
 	case pgcommon.IsDeadlock(err), pgcommon.IsSerializationFailure(err):
 		return &domain.DomainError{Code: domain.ErrConcurrentUpdate, Message: "concurrent update; retry the request", Cause: err}
-	case isDBUnavailable(err):
+	case pgcommon.IsRLSViolation(err):
+		// BIL-RLS-1: an RLS violation is always a programming error.
+		return &domain.DomainError{Code: domain.ErrInternal, Message: "row-level security violation (BIL-RLS-1)", Cause: err}
+	case pgcommon.IsInsufficientPrivilege(err):
+		return &domain.DomainError{Code: domain.ErrInternal, Message: "insufficient database privilege", Cause: err}
+	case pgcommon.IsUnavailable(err):
+		// IsUnavailable covers SQLSTATE classes 08/53/57(not 57014)/58,
+		// pool-closed, and net.Error (pgcommon v2.1.0+).
 		return &domain.DomainError{Code: domain.ErrDBUnavailable, Message: "database unavailable", Cause: err}
 	}
 	return err
-}
-
-// isDBUnavailable: Postgres reported the connection or server unusable,
-// the pool is closed, or the call failed in transport before Postgres
-// answered (dial refused or timed out, connection reset: a net.Error that
-// pgx wraps, never a SQLSTATE).
-func isDBUnavailable(err error) bool {
-	var netErr net.Error
-	return pgcommon.IsConnectionException(err) || pgcommon.IsInsufficientResources(err) ||
-		pgcommon.IsOperatorIntervention(err) || pgcommon.IsSystemError(err) || pgcommon.IsPoolClosed(err) ||
-		(!pgcommon.IsPgError(err) && errors.As(err, &netErr))
 }
 
 // sqlState returns the SQLSTATE of err, or "".

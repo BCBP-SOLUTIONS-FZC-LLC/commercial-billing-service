@@ -78,3 +78,67 @@ func TestBuildTrialAddonReportEmpty(t *testing.T) {
 		t.Fatalf("%+v %v", rep, err)
 	}
 }
+
+// TestBuildTrialAddonReport_SortDescTenantID covers the SortFunc "return 1"
+// branch for TenantID (line 113): uses 3 rows so that pdqsort's internal
+// comparisons include one where a.TenantID > b.TenantID.
+func TestBuildTrialAddonReport_SortDescTenantID(t *testing.T) {
+	month := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	rows := []TrialAddonReportRow{
+		{TenantID: "z_last", Currency: "USD", Lifecycle: "trial"},   // must go last
+		{TenantID: "a_first", Currency: "USD", Lifecycle: "trial"},  // must go first
+		{TenantID: "m_middle", Currency: "USD", Lifecycle: "trial"}, // must go middle
+	}
+	rep, err := BuildTrialAddonReport(month, month, rows)
+	if err != nil || rep.RowCount != 3 {
+		t.Fatalf("unexpected: %v %+v", err, rep)
+	}
+	// After sort: a_first, m_middle, z_last
+	csv := string(rep.CSV)
+	if !strings.Contains(csv, "a_first") || !strings.Contains(csv, "z_last") {
+		t.Error("tenants not in report")
+	}
+}
+
+// TestBuildTrialAddonReport_SortDescCurrency covers the SortFunc "return 1"
+// for Currency (line 119): 5 same-tenant rows in REVERSE alphabetical order.
+// For n≥4, pdqsort uses partitioning — during the left scan it calls
+// cmp(element, pivot) where element.Currency > pivot.Currency → returns 1
+// (line 119). With 2-3 elements pdqsort uses insertion sort which only calls
+// cmp(smaller, larger) → never reaches line 119.
+func TestBuildTrialAddonReport_SortDescCurrency(t *testing.T) {
+	month := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	// AUD first, USD second: compare(USD, AUD) during insertion sort step 1
+	// returns 1 (USD > AUD), stopping the inner loop → covers line 119.
+	// Remaining elements force additional comparisons covering other paths.
+	rows := []TrialAddonReportRow{
+		{TenantID: "t1", Currency: "AUD", Lifecycle: "trial"},
+		{TenantID: "t1", Currency: "USD", Lifecycle: "trial"}, // USD > AUD → line 119
+		{TenantID: "t1", Currency: "EUR", Lifecycle: "trial"},
+		{TenantID: "t1", Currency: "GBP", Lifecycle: "trial"},
+		{TenantID: "t1", Currency: "ZZZ", Lifecycle: "trial"},
+	}
+	rep, err := BuildTrialAddonReport(month, month, rows)
+	if err != nil || rep.RowCount != 5 {
+		t.Fatalf("unexpected: %v %+v", err, rep)
+	}
+	// After sort: AUD, EUR, GBP, USD, ZZZ
+	csv := string(rep.CSV)
+	if !strings.Contains(csv, "AUD") || !strings.Contains(csv, "ZZZ") {
+		t.Error("currencies not in report")
+	}
+}
+
+// TestBuildTrialAddonReport_SortEqualCurrency covers the SortFunc "return 0"
+// branch (line ~121): same tenant, same currency (duplicates compare as equal).
+func TestBuildTrialAddonReport_SortEqualCurrency(t *testing.T) {
+	month := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	rows := []TrialAddonReportRow{
+		{TenantID: "t1", Currency: "USD", Lifecycle: "trial"},
+		{TenantID: "t1", Currency: "USD", Lifecycle: "trial"}, // duplicate: compare = 0
+	}
+	rep, err := BuildTrialAddonReport(month, month, rows)
+	if err != nil || rep.RowCount != 2 {
+		t.Fatalf("unexpected: %v %+v", err, rep)
+	}
+}

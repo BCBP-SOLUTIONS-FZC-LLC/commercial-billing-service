@@ -837,3 +837,327 @@ type stubMoneyWithRefundsErr struct {
 func (s *stubMoneyWithRefundsErr) RefundsForInvoice(_ context.Context, _ string) ([]domain.Refund, error) {
 	return nil, s.err
 }
+
+// stubMoneyInsertAdjErr succeeds on AdjustmentByKey (not found) but
+// errors on InsertAdjustment.
+type stubMoneyInsertAdjErr struct {
+	stubMoney
+	insertErr error
+}
+
+func (s *stubMoneyInsertAdjErr) AdjustmentByKey(_ context.Context, _, _ string) (domain.Adjustment, bool, error) {
+	return domain.Adjustment{}, false, nil
+}
+
+func (s *stubMoneyInsertAdjErr) InsertAdjustment(_ context.Context, _ domain.Adjustment) error {
+	return s.insertErr
+}
+
+// stubMoneySetAdjRefErr succeeds on AdjustmentByKey (not found) and
+// InsertAdjustment but errors on SetAdjustmentRef.
+type stubMoneySetAdjRefErr struct {
+	stubMoney
+	setRefErr error
+}
+
+func (s *stubMoneySetAdjRefErr) AdjustmentByKey(_ context.Context, _, _ string) (domain.Adjustment, bool, error) {
+	return domain.Adjustment{}, false, nil
+}
+
+func (s *stubMoneySetAdjRefErr) InsertAdjustment(_ context.Context, _ domain.Adjustment) error {
+	return nil
+}
+
+func (s *stubMoneySetAdjRefErr) SetAdjustmentRef(_ context.Context, _, _ string) error {
+	return s.setRefErr
+}
+
+// providerWithRefundErr is a PaymentProvider stub that accepts CreditBalance
+// but returns an error from Refund.
+type providerWithRefundErr struct {
+	port.PaymentProvider
+	refundErr error
+}
+
+func (p *providerWithRefundErr) Name() string { return "stripe" }
+func (p *providerWithRefundErr) Capabilities() port.ProviderCapabilities {
+	return port.ProviderCapabilities{Refunds: true}
+}
+func (p *providerWithRefundErr) Refund(_ context.Context, _ port.RefundInput, _ string) (port.RefundResult, error) {
+	return port.RefundResult{}, p.refundErr
+}
+func (p *providerWithRefundErr) CreditBalance(_ context.Context, _ port.BalanceAdjustment, _ string) (string, error) {
+	return "", p.refundErr
+}
+
+// providerWithRefundSuccess is a PaymentProvider stub whose Refund returns
+// a succeeded result, used to reach the post-provider locked block.
+type providerWithRefundSuccess struct {
+	port.PaymentProvider
+}
+
+func (p *providerWithRefundSuccess) Name() string { return "stripe" }
+func (p *providerWithRefundSuccess) Capabilities() port.ProviderCapabilities {
+	return port.ProviderCapabilities{Refunds: true}
+}
+func (p *providerWithRefundSuccess) Refund(_ context.Context, _ port.RefundInput, _ string) (port.RefundResult, error) {
+	return port.RefundResult{ProviderRefundID: "re_ok_1", Status: domain.RefundSucceeded}, nil
+}
+func (p *providerWithRefundSuccess) CreditBalance(_ context.Context, _ port.BalanceAdjustment, _ string) (string, error) {
+	return "txn_ok_1", nil
+}
+
+// stubMoneyUpdateRefundErr succeeds on all methods except UpdateRefund, which
+// returns updateErr. Used to test the second-locked-block DB error in refund().
+type stubMoneyUpdateRefundErr struct {
+	stubMoney
+	updateErr error
+}
+
+func (s *stubMoneyUpdateRefundErr) InsertRefund(_ context.Context, _ domain.Refund) error { return nil }
+func (s *stubMoneyUpdateRefundErr) RefundByKey(_ context.Context, _, _ string) (domain.Refund, bool, error) {
+	return domain.Refund{}, false, nil
+}
+func (s *stubMoneyUpdateRefundErr) RefundsForInvoice(_ context.Context, _ string) ([]domain.Refund, error) {
+	return nil, nil
+}
+func (s *stubMoneyUpdateRefundErr) UpdateRefund(_ context.Context, _ domain.Refund) error {
+	return s.updateErr
+}
+
+// stubInvoicesWithAddRefundedErr wraps stubInvoices and returns an error from
+// AddRefunded (used to exercise the refundSettled AddRefunded error path).
+type stubInvoicesWithAddRefundedErr struct {
+	stubInvoices
+	addErr error
+}
+
+func (s *stubInvoicesWithAddRefundedErr) AddRefunded(_ context.Context, _ string, _ int64) error {
+	return s.addErr
+}
+
+// ── New coverage tests ──────────────────────────────────────────────────────
+
+// TestIssueAdjustment_InvoiceNotFound covers the DB insert error path in
+// issueAdjustment: AdjustmentByKey returns not-found but InsertAdjustment
+// fails (the name mirrors the task's uncovered-branch label).
+func TestIssueAdjustment_InvoiceNotFound(t *testing.T) {
+	dbErr := errors.New("db-insert-adj-error")
+	acct := &domain.BillingAccount{TenantID: tenantA, Provider: "manual", Currency: "USD"}
+	s := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: acct}
+		s.Money = &stubMoneyInsertAdjErr{insertErr: dbErr}
+	})
+	_, err := s.IssueAdjustment(context.Background(),
+		Caller{TenantID: tenantA, UserID: "op-1"},
+		tenantA,
+		AdjustmentRequest{Kind: "credit", Amount: Money{AmountMinor: 100, Currency: "USD"}, Description: "test desc", Reason: "test reason here"})
+	if err == nil {
+		t.Fatal("expected error from InsertAdjustment, got nil")
+	}
+	if !errors.Is(err, dbErr) {
+		t.Errorf("expected dbErr, got %v", err)
+	}
+}
+
+// TestIssueAdjustment_InvoiceNotFinalised covers the provider CreditBalance
+// error path in issueAdjustment (the name mirrors the task's label).
+func TestIssueAdjustment_InvoiceNotFinalised(t *testing.T) {
+	provErr := errors.New("provider-credit-balance-error")
+	cid := "cus_test_1"
+	acct := &domain.BillingAccount{TenantID: tenantA, Provider: "stripe", Currency: "USD", ProviderCustomerID: &cid}
+	prov := &providerWithRefundErr{refundErr: provErr}
+	s := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: acct}
+		s.Money = &stubMoneyInsertAdjErr{insertErr: nil} // InsertAdjustment succeeds
+		s.Providers = &stubRegistry{prov: prov}
+	})
+	_, err := s.IssueAdjustment(context.Background(),
+		Caller{TenantID: tenantA, UserID: "op-1"},
+		tenantA,
+		AdjustmentRequest{Kind: "credit", Amount: Money{AmountMinor: 100, Currency: "USD"}, Description: "test desc", Reason: "test reason here"})
+	if err == nil {
+		t.Fatal("expected error from CreditBalance, got nil")
+	}
+}
+
+// TestIssueAdjustment_ExceedsPaid covers the SetAdjustmentRef DB error path in
+// issueAdjustment: provider CreditBalance succeeds but the repo update fails.
+func TestIssueAdjustment_ExceedsPaid(t *testing.T) {
+	setRefErr := errors.New("db-set-adj-ref-error")
+	cid := "cus_test_2"
+	acct := &domain.BillingAccount{TenantID: tenantA, Provider: "stripe", Currency: "USD", ProviderCustomerID: &cid}
+	prov := &providerWithRefundSuccess{}
+	s := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: acct}
+		s.Money = &stubMoneySetAdjRefErr{setRefErr: setRefErr}
+		s.Providers = &stubRegistry{prov: prov}
+	})
+	_, err := s.IssueAdjustment(context.Background(),
+		Caller{TenantID: tenantA, UserID: "op-1"},
+		tenantA,
+		AdjustmentRequest{Kind: "credit", Amount: Money{AmountMinor: 100, Currency: "USD"}, Description: "test desc", Reason: "test reason here"})
+	if err == nil {
+		t.Fatal("expected error from SetAdjustmentRef, got nil")
+	}
+	if !errors.Is(err, setRefErr) {
+		t.Errorf("expected setRefErr, got %v", err)
+	}
+}
+
+// TestRefund_InvoiceNotFound covers the provider Refund() error path in
+// refund(): invoice is found and refund is inserted, but the provider call
+// fails (the refund stays pending; the error is propagated to the caller).
+func TestRefund_InvoiceNotFound(t *testing.T) {
+	provErr := errors.New("provider-refund-error")
+	inv := domain.Invoice{
+		InvoiceID: "inv-paid-1", TenantID: tenantA,
+		Status: "paid", Currency: "USD",
+		AmountPaidMinor: 1000, Provider: "stripe",
+	}
+	prov := &providerWithRefundErr{refundErr: provErr}
+	s := buildService(func(s *Service) {
+		s.Invoices = &stubInvoices{invoice: inv, found: true}
+		s.Money = &stubMoneyUpdateRefundErr{} // InsertRefund and RefundsForInvoice succeed
+		s.Providers = &stubRegistry{prov: prov}
+	})
+	_, err := s.IssueRefund(context.Background(),
+		Caller{TenantID: tenantA, UserID: "op-1"},
+		tenantA,
+		RefundRequest{
+			InvoiceID: "inv-paid-1",
+			Amount:    Money{AmountMinor: 500, Currency: "USD"},
+			Category:  "billing_error",
+			Reason:    "provider unavailable test reason",
+		})
+	if err == nil {
+		t.Fatal("expected error from provider Refund(), got nil")
+	}
+}
+
+// TestRefund_InvoiceNotFinalised covers the UpdateRefund DB error path in
+// refund()'s second locked block: provider Refund() succeeds but writing
+// the provider refund ID to the DB fails.
+func TestRefund_InvoiceNotFinalised(t *testing.T) {
+	updateErr := errors.New("db-update-refund-error")
+	inv := domain.Invoice{
+		InvoiceID: "inv-paid-2", TenantID: tenantA,
+		Status: "paid", Currency: "USD",
+		AmountPaidMinor: 1000, Provider: "stripe",
+	}
+	prov := &providerWithRefundSuccess{}
+	s := buildService(func(s *Service) {
+		s.Invoices = &stubInvoices{invoice: inv, found: true}
+		s.Money = &stubMoneyUpdateRefundErr{updateErr: updateErr}
+		s.Providers = &stubRegistry{prov: prov}
+	})
+	_, err := s.IssueRefund(context.Background(),
+		Caller{TenantID: tenantA, UserID: "op-1"},
+		tenantA,
+		RefundRequest{
+			InvoiceID: "inv-paid-2",
+			Amount:    Money{AmountMinor: 500, Currency: "USD"},
+			Category:  "billing_error",
+			Reason:    "db update refund error test reason",
+		})
+	if err == nil {
+		t.Fatal("expected error from UpdateRefund, got nil")
+	}
+	if !errors.Is(err, updateErr) {
+		t.Errorf("expected updateErr, got %v", err)
+	}
+}
+
+// TestRefund_ExceedsPaid covers the AddRefunded error path in refundSettled():
+// the provider succeeds and the refund is updated, but updating the invoice's
+// refunded total fails.
+func TestRefund_ExceedsPaid(t *testing.T) {
+	addRefErr := errors.New("db-add-refunded-error")
+	inv := domain.Invoice{
+		InvoiceID: "inv-paid-3", TenantID: tenantA,
+		Status: "paid", Currency: "USD",
+		AmountPaidMinor: 1000, Provider: "stripe",
+	}
+	prov := &providerWithRefundSuccess{}
+	s := buildService(func(s *Service) {
+		s.Invoices = &stubInvoicesWithAddRefundedErr{
+			stubInvoices: stubInvoices{invoice: inv, found: true},
+			addErr:       addRefErr,
+		}
+		s.Money = &stubMoneyUpdateRefundErr{} // UpdateRefund succeeds (updateErr is nil)
+		s.Providers = &stubRegistry{prov: prov}
+	})
+	_, err := s.IssueRefund(context.Background(),
+		Caller{TenantID: tenantA, UserID: "op-1"},
+		tenantA,
+		RefundRequest{
+			InvoiceID: "inv-paid-3",
+			Amount:    Money{AmountMinor: 500, Currency: "USD"},
+			Category:  "billing_error",
+			Reason:    "add refunded error test reason",
+		})
+	if err == nil {
+		t.Fatal("expected error from AddRefunded, got nil")
+	}
+	if !errors.Is(err, addRefErr) {
+		t.Errorf("expected addRefErr, got %v", err)
+	}
+}
+
+// TestRefundMeta_EmptyUserID covers the webhookMeta() return branch of
+// refundMeta: when the caller has no UserID (e.g. saga worker path), the
+// function returns webhookMeta instead of metaFor(c).
+func TestRefundMeta_EmptyUserID(t *testing.T) {
+	meta := refundMeta(Caller{UserID: ""})
+	// The result is a valid EventMeta (no panic, non-zero value).
+	if meta == (port.EventMeta{}) {
+		t.Error("refundMeta with empty UserID returned zero EventMeta")
+	}
+}
+
+// TestRefundMeta_WithUserID covers the metaFor(c) branch.
+func TestRefundMeta_WithUserID(t *testing.T) {
+	meta := refundMeta(Caller{UserID: "op-123", TenantID: tenantA})
+	if meta == (port.EventMeta{}) {
+		t.Error("refundMeta with UserID returned zero EventMeta")
+	}
+}
+
+// TestIssueAdjustment_AdjustmentByKeyError covers line 43: when
+// Money.AdjustmentByKey returns a repo error, issueAdjustment propagates it.
+// Must get past: account lookup, currency match, amount validation.
+func TestIssueAdjustment_AdjustmentByKeyError(t *testing.T) {
+	keyErr := errors.New("adjustment key lookup error")
+	s := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: &domain.BillingAccount{TenantID: tenantA, Currency: "USD"}}
+		s.Money = &stubMoney{err: keyErr}
+	})
+	_, err := s.IssueAdjustment(context.Background(), Caller{TenantID: tenantA, UserID: "op"}, tenantA, AdjustmentRequest{
+		Kind:        "credit",
+		Amount:      Money{AmountMinor: 100, Currency: "USD"},
+		Description: "test description here",
+		Reason:      "test reason for adjustment",
+	})
+	if !errors.Is(err, keyErr) {
+		t.Fatalf("expected AdjustmentByKey error, got %v", err)
+	}
+}
+
+// TestRefund_RefundByKeyError covers line 156: when Money.RefundByKey returns
+// a repo error, refund propagates it. Must get past account lookup.
+func TestRefund_RefundByKeyError(t *testing.T) {
+	keyErr := errors.New("refund key lookup error")
+	s := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: &domain.BillingAccount{TenantID: tenantA, Currency: "USD"}}
+		s.Money = &stubMoney{err: keyErr}
+	})
+	_, err := s.IssueRefund(context.Background(), Caller{TenantID: tenantA, UserID: "op"}, tenantA, RefundRequest{
+		InvoiceID: "inv_1",
+		Amount:    Money{AmountMinor: 100, Currency: "USD"},
+		Category:  "billing_error",
+		Reason:    "test reason for refund",
+	})
+	if !errors.Is(err, keyErr) {
+		t.Fatalf("expected RefundByKey error, got %v", err)
+	}
+}

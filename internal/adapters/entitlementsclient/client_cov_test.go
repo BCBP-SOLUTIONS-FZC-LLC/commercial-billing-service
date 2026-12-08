@@ -16,7 +16,7 @@ func TestTokenQuotaEligibilityShapes(t *testing.T) {
 		`{"eligible":false,"reason":"not_active"}`: "not_active", // expired trial
 		`[1,2]`: "",
 	} {
-		q, err := New(serve(t, 200, `{"limits":{"llm_token_quota_monthly":{"value":1}},"addon_eligibility":{"llm_tokens":`+body+`}}`), time.Second).
+		q, err := New(serve(t, 200, `{"limits":{"llm_token_quota_monthly":{"value":1}},"addon_eligibility":{"llm_tokens":`+body+`}}`), time.Second, "").
 			TokenQuota(context.Background(), "t")
 		if err != nil || q.Eligibility != want {
 			t.Errorf("%s: eligibility %q (%v), want %q", body, q.Eligibility, err, want)

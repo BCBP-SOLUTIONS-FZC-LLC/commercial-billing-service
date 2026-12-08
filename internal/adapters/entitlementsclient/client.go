@@ -23,9 +23,29 @@ type Client struct {
 
 var _ port.EntitlementsReader = (*Client)(nil)
 
+// serviceTokenTransport adds x-service-token to every request.
+// Used in local dev to bypass Entitlements mTLS (never set in staging/prod).
+type serviceTokenTransport struct {
+	wrapped http.RoundTripper
+	token   string
+}
+
+func (t *serviceTokenTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r := req.Clone(req.Context())
+	r.Header.Set("x-service-token", t.token)
+	return t.wrapped.RoundTrip(r)
+}
+
 // New builds the client (ENTITLEMENTS_BASE_URL, ENTITLEMENTS_TIMEOUT_MS).
-func New(baseURL string, timeout time.Duration) *Client {
-	return &Client{base: strings.TrimRight(baseURL, "/"), http: httpx.New("entitlements", timeout)}
+// serviceToken is optional: when non-empty it is sent as x-service-token so
+// the Entitlements internal endpoint admits the call without Istio mTLS
+// (local dev only — never set this in staging or production).
+func New(baseURL string, timeout time.Duration, serviceToken string) *Client {
+	hc := httpx.New("entitlements", timeout)
+	if serviceToken != "" {
+		hc.Transport = &serviceTokenTransport{wrapped: hc.Transport, token: serviceToken}
+	}
+	return &Client{base: strings.TrimRight(baseURL, "/"), http: hc}
 }
 
 // effectiveSet is the part of the response Billing reads. Unknown fields

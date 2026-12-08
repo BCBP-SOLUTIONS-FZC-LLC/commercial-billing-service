@@ -21,6 +21,22 @@ This service has never been deployed to any environment, and there is no release
 - Route count 47 → 48; OpenAPI regenerated.
 - **Open (Notification questions):** the contact's locale is not stored (Notification uses the tenant's default); whether the contact also gets the day-30 suspension email, whether `TenantSubscriptionCancelled.reason` may be shown, and whether `invoice_ref` has a customer-facing URL are Commercial decisions not made here.
 
+### Added (2026-12-04 — RFC 9457 Problem Details error catalog)
+
+> **Breaking change for API consumers:** all error responses return `Content-Type: application/problem+json` with the RFC 9457 body shape (`type`, `title`, `status`, `detail`, `instance`, `code`, `traceId`, `tenantId`). Clients parsing a previous proprietary error format must migrate to this contract; the `code` values are preserved.
+
+- **`docs/errors.md`**: complete error catalog listing all 72 error codes with HTTP status, type URI (`https://errors.bcbpsolutions.com/commercial/<code-in-kebab-case>`), and meaning. Companion to LLD §17 and the Go constants in `internal/domain/errors.go`.
+- Error formatting, `application/problem+json` serialization, `traceId`/`tenantId`/`instance` enrichment, field-level validation errors, structured error logging and panic recovery are all owned by `platform-gincommon` v2.9.0 (`BIL-API-6`; `make guards` enforces no bypass). No service-level error DTOs or response mappers exist.
+
+### Changed (2026-12-04 — LLD rev 0.86: platform library updates and code alignment)
+
+- **Platform libraries to latest:** `platform-gincommon/v2` v2.8.0 → **v2.9.0** (adds `StartSpan`/`SpanRef`/`SpanRefFromContext`, `PushMetrics`, `problem.SwaggerDefinitions`; fixes stable `validationErrors` field-name order), `platform-pgcommon/v2` v2.1.0 → **v2.2.0** (adds `IsInsufficientPrivilege`, `IsRLSViolation`), `go.opentelemetry.io/otel` v1.47.0 → **v1.48.0** (OTel `sdk`, `trace`, `log`, `metric` updated together).
+- **`internal/adapters/eventbus/glue_codec.go` deleted** — replaced by `events.GlueCodec` from platform-events v2.4.0 (closes the BIL-OPS-2 exception from rev 0.80 follow-up (a)). `glue_client.go` rewritten: `glueAdapter` implements `events.GlueClient`; `asciiEscape` moved to `schemas.go`. Tests updated to use `events.GlueClient`/`events.NewGlueCodec` directly.
+- **`internal/adapters/observability/tracer.go` refactored** — no direct OpenTelemetry imports remain; spans via `gincommon.StartSpan`, links via `gincommon.WithSpanLink`, log correlation via `gincommon.SpanRefFromContext` (gincommon v2.9.0). Closes the tracing exception noted in ARCHITECTURE.md.
+- **`internal/adapters/postgres/tx.go`** — `mapDBError` now maps `pgcommon.IsRLSViolation` and `pgcommon.IsInsufficientPrivilege` to `ErrInternal`; `isDBUnavailable` removed, replaced by `pgcommon.IsUnavailable`.
+- **`internal/adapters/postgres/db.go`** — `MigrationDSN()` delegates to `pgcommon.MigrationDSNFromEnvStrict()`, returning `(string, error)`; callers in `cmd/migrate/main.go` and `cmd/server/main.go` updated. Never falls back to the app DSN (which may point to PgBouncer).
+- No contract, schema, config-default or behaviour change; every gate passes (`make ci`).
+
 ### Added (2026-12-04 — LLD rev 0.85: subscription unit tests and local seed script)
 
 - **`internal/adapters/http/subscription_test.go`** (718 lines): unit tests for the six subscription HTTP endpoints — B-P1 `GET /subscription`, B-P4 `POST /subscription/checkout`, B-P12 `POST /subscription/cancel`, B-P13 `POST /subscription/resume`, B-P14 `POST /subscription/reactivate`, B-P22 `GET /subscription/history`. Uses a `subscriptionStub` service double against the production router; perspectives: happy paths, auth guards, input validation, service errors, infrastructure failures and boundary values.

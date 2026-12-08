@@ -429,6 +429,157 @@ COMMIT;
 SQL
 pass "subscription_items repair complete"
 
+# ── Repair: fix iam_lifecycle for paid tenants ────────────────────────────
+# B-O1 (operator stub) always creates billing_accounts with iam_lifecycle='trial'.
+# In production IAM updates this to 'active' after payment. Patch it here so
+# token-addon eligibility (BIL-ADD-1) works correctly for paid test tenants.
+section "REPAIR — iam_lifecycle: set active for paid tenants"
+DB_PG="postgresql://postgres:devpassword@localhost:5634/billing"
+psql "$DB_PG" -q <<SQL
+BEGIN;
+UPDATE billing_accounts
+SET iam_lifecycle = 'active'
+WHERE tenant_id IN (
+  '$TENANT_ACTIVE',
+  '$TENANT_PAST_DUE',
+  '$TENANT_PAUSED',
+  '$TENANT_PLAN_CHANGE',
+  '$TENANT_SEAT_REDUCTION'
+);
+COMMIT;
+SQL
+pass "iam_lifecycle repair complete (paid tenants set to active)"
+
+# ── Seed Entitlements DB with token quota for paid test tenants ──────────────
+# B-P19 (token pack catalog) calls Entitlements for quota. Without this seed,
+# ENTITLEMENTS_SERVICE_TOKEN bypasses mTLS but Entitlements still returns no
+# quota → eligible=false reason=not_available. Seed the snapshot so paid tenants
+# get eligible=true and can purchase token addons.
+section "ENTITLEMENTS — seed token quota snapshots"
+DB_ENT="postgresql://postgres:devpassword@localhost:5634/commercial_entitlements"
+psql "$DB_ENT" -q <<SQL 2>/dev/null || info "Entitlements DB not reachable — skip quota seed"
+INSERT INTO entitlement_snapshots
+  (tenant_id, version, source_record_version, plan, state, feature_flags, model_tier, limits, cause)
+VALUES
+  ('$TENANT_ACTIVE',         1, 1, 'pro',        'active', '["token_addons"]', 'standard', '{"llm_token_quota_monthly":{"value":1000000}}', 'manual_recompute'),
+  ('$TENANT_PAST_DUE',       1, 1, 'pro',        'active', '["token_addons"]', 'standard', '{"llm_token_quota_monthly":{"value":1000000}}', 'manual_recompute'),
+  ('$TENANT_PAUSED',         1, 1, 'pro',        'active', '["token_addons"]', 'standard', '{"llm_token_quota_monthly":{"value":1000000}}', 'manual_recompute'),
+  ('$TENANT_PLAN_CHANGE',    1, 1, 'pro',        'active', '["token_addons"]', 'standard', '{"llm_token_quota_monthly":{"value":1000000}}', 'manual_recompute'),
+  ('$TENANT_SEAT_REDUCTION', 1, 1, 'pro',        'active', '["token_addons"]', 'standard', '{"llm_token_quota_monthly":{"value":1000000}}', 'manual_recompute'),
+  ('$TENANT_TRIAL',          1, 1, 'starter',    'trial',  '["token_addons"]', 'standard', '{"llm_token_quota_monthly":{"value":100000}}',  'manual_recompute')
+ON CONFLICT (tenant_id) DO UPDATE SET
+  limits = EXCLUDED.limits,
+  feature_flags = EXCLUDED.feature_flags,
+  computed_at = now();
+SQL
+pass "Entitlements quota snapshots seeded (or skipped if DB not reachable)"
+
+# ── Seed Stripe plan prices + token packs (direct SQL — bypasses OPERATOR_PATH_LIVE) ───────
+# Required for B-P19 token pack catalog and B-P20 addon purchases on Stripe tenants.
+section "STRIPE — plan prices + token packs"
+psql "$DB_APP" -q <<SQL
+BEGIN;
+-- Stripe plan prices (stripe-mock returns amount=2000 for all; use that value)
+INSERT INTO plan_prices (plan, interval, currency, unit_amount_minor, provider, provider_price_id, effective_from, created_by, reason)
+VALUES
+  ('pro',    'month', 'USD', 2000,  'stripe', 'price_pro_month',     now(), 'cccc0005-0001-0001-0001-000000000005', 'Local test'),
+  ('pro',    'year',  'USD', 20000, 'stripe', 'price_pro_year',      now(), 'cccc0005-0001-0001-0001-000000000005', 'Local test'),
+  ('starter','month', 'USD', 1000,  'stripe', 'price_starter_month', now(), 'cccc0005-0001-0001-0001-000000000005', 'Local test'),
+  ('starter','year',  'USD', 10000, 'stripe', 'price_starter_year',  now(), 'cccc0005-0001-0001-0001-000000000005', 'Local test')
+ON CONFLICT DO NOTHING;
+
+-- Manual token pack
+INSERT INTO token_packs (pack_code, resource, tokens, currency, amount_minor, provider, provider_price_id, active, effective_from, created_by, reason)
+VALUES ('tokens_100k','llm_tokens',100000,'USD',999, 'manual',NULL,true,'2026-01-01T00:00:00Z','cccc0005-0001-0001-0001-000000000005','Local test')
+ON CONFLICT DO NOTHING;
+
+-- Stripe token pack (amount=2000 matches stripe-mock)
+INSERT INTO token_packs (pack_code, resource, tokens, currency, amount_minor, provider, provider_price_id, active, effective_from, created_by, reason)
+VALUES ('tokens_100k','llm_tokens',100000,'USD',2000,'stripe','price_tokens_100k',true,'2026-06-01T00:00:00Z','cccc0005-0001-0001-0001-000000000005','Local test Stripe')
+ON CONFLICT DO NOTHING;
+
+COMMIT;
+SQL
+pass "Stripe plan prices and token packs seeded"
+
+# ── Seed eeee0003 Stripe tenant (for event testing) ──────────────────────────────────────────
+# eeee0003 is a Stripe pro tenant used for B-P7, B-P20, B-P12 event testing.
+# Not created by B-O1 (which uses manual provider). Must be seeded manually.
+TENANT_STRIPE_PRO="eeee0003-0003-0003-0003-000000000003"
+section "STRIPE TENANT — eeee0003 (Stripe pro, event testing)"
+psql "$DB_APP" -q <<SQL
+BEGIN;
+SET LOCAL app.tenant_id = '$TENANT_STRIPE_PRO';
+
+INSERT INTO billing_accounts (tenant_id, provider, provider_customer_id, currency, iam_lifecycle)
+VALUES ('$TENANT_STRIPE_PRO','stripe','cus_eeee0003_test','USD','active')
+ON CONFLICT (tenant_id) DO UPDATE SET iam_lifecycle='active', provider_customer_id='cus_eeee0003_test';
+
+INSERT INTO subscriptions (
+  billing_subscription_id, tenant_id, provider, provider_subscription_id,
+  origin, plan, interval, status, current_period_start, current_period_end,
+  payment_confirmed_at, auto_renew, record_version
+) VALUES (
+  gen_random_uuid(), '$TENANT_STRIPE_PRO',
+  'stripe', 'sub_eeee0003_test',
+  'trial_conversion', 'pro', 'month', 'active',
+  now(), now() + interval '30 days', now(), true, 1
+) ON CONFLICT DO NOTHING;
+
+INSERT INTO subscription_items (tenant_id, billing_subscription_id, kind, price_id, quantity)
+SELECT '$TENANT_STRIPE_PRO', billing_subscription_id, 'seats',
+       (SELECT price_id FROM plan_prices WHERE provider='stripe' AND plan='pro' AND interval='month' LIMIT 1), 25
+FROM subscriptions WHERE tenant_id='$TENANT_STRIPE_PRO' LIMIT 1
+ON CONFLICT DO NOTHING;
+
+COMMIT;
+SQL
+pass "eeee0003 Stripe tenant seeded"
+
+# ── Seed Stripe certification (required for Stripe operations) ────────────────────────────────
+section "STRIPE — provider certification"
+psql "$DB_PG" -q <<SQL 2>/dev/null
+INSERT INTO provider_certifications
+  (provider, adapter_version, provider_api_version, suite_version, status,
+   proration_mode, capabilities, results, certified_by, reviewed_by, review_reason, certified_at, reviewed_at)
+VALUES (
+  'stripe', '1.1.0+stripeapi.2026-11-18.endive', '2026-11-18.endive', 'cert-1.1',
+  'passed', 'fallback',
+  '{"checkout":true,"seat_purchase":true,"webhooks":true,"hosted_session":true,"Proration":"fallback"}',
+  '[]',
+  'cccc0005-0001-0001-0001-000000000005',
+  'cccc0002-0001-0001-0001-000000000002',
+  'Manual certification for local testing environment',
+  now(), now()
+) ON CONFLICT DO NOTHING;
+SQL
+pass "Stripe certification seeded (or already exists)"
+
+# ── Seed RP tenant_realms for all test tenants (required for saga/Keycloak flow) ─────────────
+section "REALM PROVISIONER — seed tenant_realms"
+DB_PROV="postgresql://postgres:devpassword@localhost:5634/provisioner"
+psql "$DB_PROV" -q <<SQL 2>/dev/null || info "RP DB not reachable — skip tenant_realms seed"
+INSERT INTO tenant_realms (tenant_id, realm_name, strategy, keycloak_shard, status, converted_at, tenant_slug)
+VALUES
+  ('$TENANT_ACTIVE',         'trial','shared','shard-0','active',now(),'test-active'),
+  ('$TENANT_TRIAL',          'trial','shared','shard-0','active',now(),'test-trial'),
+  ('$TENANT_PAST_DUE',       'trial','shared','shard-0','active',now(),'test-pastdue'),
+  ('$TENANT_PAUSED',         'trial','shared','shard-0','active',now(),'test-paused'),
+  ('$TENANT_PLAN_CHANGE',    'trial','shared','shard-0','active',now(),'test-planchange'),
+  ('$TENANT_SEAT_REDUCTION', 'trial','shared','shard-0','active',now(),'test-seatred'),
+  ('$TENANT_NO_SUB',         'trial','shared','shard-0','active',now(),'test-nosub'),
+  ('$TENANT_ENDED',          'trial','shared','shard-0','active',now(),'test-ended'),
+  ('$TENANT_CANCELLED',      'trial','shared','shard-0','active',now(),'test-cancelled'),
+  ('bbbb0001-0001-0001-0001-000000000001','trial','shared','shard-0','active',now(),'test-bbbb1'),
+  ('bbbb0002-0001-0001-0001-000000000002','trial','shared','shard-0','active',now(),'test-bbbb2'),
+  ('bbbb0003-0001-0001-0001-000000000003','trial','shared','shard-0','active',now(),'test-bbbb3'),
+  ('bbbb0004-0001-0001-0001-000000000004','trial','shared','shard-0','active',now(),'test-bbbb4'),
+  ('bbbb0005-0001-0001-0001-000000000005','trial','shared','shard-0','active',now(),'test-bbbb5'),
+  ('$TENANT_STRIPE_PRO',     'trial','shared','shard-0','active',now(),'test-stripe-pro')
+ON CONFLICT (tenant_id) DO UPDATE SET converted_at=now();
+SQL
+pass "tenant_realms seeded (or skipped if RP DB not reachable)"
+
 echo -e "${G}╔═════════════════════════════════════════════════════════════════════╗${N}"
 echo -e "${G}║   SEED COMPLETE — Paste these into your Postman environment         ║${N}"
 echo -e "${G}╚═════════════════════════════════════════════════════════════════════╝${N}"

@@ -63,7 +63,7 @@ func registry(t *testing.T, skip string) string {
 // refuses to start when one is not registered (§7.2).
 func TestGlueCodecResolvesByDefinition(t *testing.T) {
 	ctx := context.Background()
-	c, err := eventbus.NewGlueCodec(ctx, glueClient(), registry(t, ""))
+	c, err := eventbus.NewGlueCodecFor(ctx, flociRegion, flociEndpoint, registry(t, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestGlueCodecResolvesByDefinition(t *testing.T) {
 	if err != nil || id == "" || enc[0] != 0x03 {
 		t.Fatalf("encode: %v %q", err, id)
 	}
-	if _, err := eventbus.NewGlueCodec(ctx, glueClient(), registry(t, "TenantQuotaAddOnChanged")); err == nil {
+	if _, err := eventbus.NewGlueCodecFor(ctx, flociRegion, flociEndpoint, registry(t, "TenantQuotaAddOnChanged")); err == nil {
 		t.Fatal("codec started with a produced schema missing from the registry")
 	}
 }

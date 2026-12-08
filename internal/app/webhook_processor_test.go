@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -213,5 +214,51 @@ func TestDeferredByConversionReversalNeverParks(t *testing.T) {
 	_, _ = p.ProcessBatch(context.Background())
 	if len(l.deferred) != 0 || l.done["evt_busy"].next != nil {
 		t.Fatalf("a non-reversal failure at the budget must park: %+v", l.done["evt_busy"])
+	}
+}
+
+// TestDeferredUnwindWithMetrics covers line 154: when p.Metrics != nil during
+// the conversion-unwind deferral path, Metrics.WebhookProcessed is called.
+func TestDeferredUnwindWithMetrics(t *testing.T) {
+	unwinding := handlerFunc(func(context.Context, string, domain.PaymentEvent, domain.ProviderObjectState) (string, error) {
+		return "", errConversionUnwinding
+	})
+	p, _, _ := setup([]domain.LedgerEntry{row("evt_m1", "invoice_paid", strp("t1"), `{}`, 10)}, unwinding, &fakeProvider{})
+	p.Metrics = port.NopMetrics{} // non-nil Metrics → line 154 is hit
+	_, _ = p.ProcessBatch(context.Background())
+}
+
+// failDeferLedger wraps fakeLedger but makes Defer return an error.
+type failDeferLedger struct {
+	fakeLedger
+	deferErr error
+}
+
+func (f *failDeferLedger) Defer(_ context.Context, _, id, outcome string, next time.Time) error {
+	return f.deferErr
+}
+
+// TestDeferralFailureLogged covers line 157: when Ledger.Defer returns an error
+// AND p.Log != nil, the error is logged via p.Log.Error.
+func TestDeferralFailureLogged(t *testing.T) {
+	unwinding := handlerFunc(func(context.Context, string, domain.PaymentEvent, domain.ProviderObjectState) (string, error) {
+		return "", errConversionUnwinding
+	})
+	log := &capturingLog{}
+	rows := []domain.LedgerEntry{row("evt_dfail", "invoice_paid", strp("t1"), `{}`, 10)}
+	l := &failDeferLedger{
+		fakeLedger: fakeLedger{rows: rows, done: map[string]finished{}},
+		deferErr:   errors.New("ledger unavailable"),
+	}
+	tx := &fakeTx{}
+	handlers := map[domain.NormalisedKind]port.PaymentEventHandler{domain.KindInvoicePaid: unwinding}
+	p := &WebhookProcessor{
+		Ledger: l, Providers: lookup{"stripe": &fakeProvider{}}, Tx: tx,
+		Handlers: handlers, MaxAttempts: 10, Now: func() time.Time { return now },
+		Log: log, // non-nil log → line 157 is hit when Defer fails
+	}
+	_, _ = p.ProcessBatch(context.Background())
+	if len(log.msgs) == 0 {
+		t.Error("expected deferral error to be logged")
 	}
 }

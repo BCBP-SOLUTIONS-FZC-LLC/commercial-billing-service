@@ -540,6 +540,230 @@ func TestUpdateBillingContact_StripeProvider_UpdateCustomerFails(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// B-P24: SubscriptionHistory
+// ---------------------------------------------------------------------------
+
+// stubSubsWithHistory extends stubSubs with Latest and History so the
+// SubscriptionHistory use-case can be exercised without panicking on the
+// embedded nil interface methods.
+type stubSubsWithHistory struct {
+	stubSubs
+	latestSub   *domain.Subscription
+	latestErr   error
+	latestFound bool
+	history     []domain.StatusHistoryEntry
+	histErr     error
+}
+
+func (s *stubSubsWithHistory) Latest(_ context.Context, _ string) (domain.Subscription, bool, error) {
+	if s.latestSub == nil {
+		return domain.Subscription{}, s.latestFound, s.latestErr
+	}
+	return *s.latestSub, true, s.latestErr
+}
+
+func (s *stubSubsWithHistory) History(_ context.Context, _ string, _ int) ([]domain.StatusHistoryEntry, error) {
+	return s.history, s.histErr
+}
+
+func liveSub() *domain.Subscription {
+	return &domain.Subscription{
+		BillingSubscriptionID: "sub_abc123",
+		TenantID:              tenantA,
+		Status:                domain.StatusActive,
+	}
+}
+
+// TestSubscriptionHistory_NoLiveSubscription: Latest returns found=false →
+// the inner fn returns nil early and the caller gets an empty list (no error).
+func TestSubscriptionHistory_NoLiveSubscription(t *testing.T) {
+	svc := buildService(func(s *Service) {
+		s.Subs = &stubSubsWithHistory{
+			latestFound: false,
+			latestSub:   nil,
+		}
+	})
+	out, err := svc.SubscriptionHistory(context.Background(), Caller{}, tenantA, Page{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(out.Items) != 0 {
+		t.Errorf("expected empty items when no live subscription, got %d", len(out.Items))
+	}
+}
+
+// TestSubscriptionHistory_RepoError: Latest returns an error → that error is
+// propagated to the caller.
+func TestSubscriptionHistory_RepoError(t *testing.T) {
+	dbErr := errors.New("db error")
+	svc := buildService(func(s *Service) {
+		s.Subs = &stubSubsWithHistory{
+			latestErr: dbErr,
+		}
+	})
+	_, err := svc.SubscriptionHistory(context.Background(), Caller{}, tenantA, Page{})
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+}
+
+// TestSubscriptionHistory_Empty: live sub found but History returns no rows →
+// Items is empty, NextCursor is nil.
+func TestSubscriptionHistory_Empty(t *testing.T) {
+	svc := buildService(func(s *Service) {
+		s.Subs = &stubSubsWithHistory{
+			latestSub: liveSub(),
+			history:   nil,
+		}
+	})
+	out, err := svc.SubscriptionHistory(context.Background(), Caller{}, tenantA, Page{Limit: 10})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(out.Items) != 0 {
+		t.Errorf("expected 0 items, got %d", len(out.Items))
+	}
+	if out.NextCursor != nil {
+		t.Errorf("expected nil NextCursor, got %v", *out.NextCursor)
+	}
+}
+
+// TestSubscriptionHistory_WithHistory: two history rows → Items has 2 entries
+// with the correct ToStatus values.
+func TestSubscriptionHistory_WithHistory(t *testing.T) {
+	entries := []domain.StatusHistoryEntry{
+		{BillingSubscriptionID: "sub_abc123", ToStatus: domain.StatusActive, OccurredAt: now},
+		{BillingSubscriptionID: "sub_abc123", ToStatus: domain.StatusCancelled, OccurredAt: now},
+	}
+	svc := buildService(func(s *Service) {
+		s.Subs = &stubSubsWithHistory{
+			latestSub: liveSub(),
+			history:   entries,
+		}
+	})
+	out, err := svc.SubscriptionHistory(context.Background(), Caller{}, tenantA, Page{Limit: 10})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(out.Items) != 2 {
+		t.Fatalf("expected 2 items, got %d", len(out.Items))
+	}
+	if out.Items[0].ToStatus != string(domain.StatusActive) {
+		t.Errorf("unexpected ToStatus[0]: %s", out.Items[0].ToStatus)
+	}
+	if out.Items[1].ToStatus != string(domain.StatusCancelled) {
+		t.Errorf("unexpected ToStatus[1]: %s", out.Items[1].ToStatus)
+	}
+}
+
+// TestSubscriptionHistory_Pagination: cursor shifts the offset so only the
+// second page of results is returned and NextCursor is set when a further
+// page exists.
+func TestSubscriptionHistory_Pagination(t *testing.T) {
+	// 3 entries total; page size 2; cursor "2" → offset=2, so only entry[2]
+	// is returned (no next page).
+	entries := []domain.StatusHistoryEntry{
+		{BillingSubscriptionID: "sub_abc123", ToStatus: domain.StatusActive, OccurredAt: now},
+		{BillingSubscriptionID: "sub_abc123", ToStatus: domain.StatusCancelled, OccurredAt: now},
+		{BillingSubscriptionID: "sub_abc123", ToStatus: domain.StatusEnded, OccurredAt: now},
+	}
+	svc := buildService(func(s *Service) {
+		s.Subs = &stubSubsWithHistory{
+			latestSub: liveSub(),
+			history:   entries,
+		}
+	})
+	out, err := svc.SubscriptionHistory(context.Background(), Caller{}, tenantA, Page{Limit: 2, Cursor: "2"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// offset=2, limit=2 → only index 2 is in [offset, offset+limit)
+	if len(out.Items) != 1 {
+		t.Fatalf("expected 1 item on second page, got %d", len(out.Items))
+	}
+	if out.NextCursor != nil {
+		t.Errorf("expected nil NextCursor on last page, got %v", *out.NextCursor)
+	}
+}
+
+// TestSubscriptionHistory_InvalidCursor: a non-numeric cursor returns a
+// validation error.
+func TestSubscriptionHistory_InvalidCursor(t *testing.T) {
+	svc := buildService(func(s *Service) {
+		s.Subs = &stubSubsWithHistory{latestSub: liveSub()}
+	})
+	_, err := svc.SubscriptionHistory(context.Background(), Caller{}, tenantA, Page{Cursor: "notanumber"})
+	if err == nil {
+		t.Fatal("expected validation error for bad cursor, got nil")
+	}
+	if !domain.HasCode(err, domain.ErrValidation) {
+		t.Errorf("expected ErrValidation, got %v", err)
+	}
+}
+
+// TestSubscriptionHistory_ActorLabels: verifies the "you" and "system" actor
+// labels are applied correctly based on ActorID.
+func TestSubscriptionHistory_ActorLabels(t *testing.T) {
+	callerUserID := "user-42"
+	entries := []domain.StatusHistoryEntry{
+		{BillingSubscriptionID: "sub_abc123", ToStatus: domain.StatusActive, ActorID: callerUserID, OccurredAt: now},
+		{BillingSubscriptionID: "sub_abc123", ToStatus: domain.StatusActive, ActorID: domain.CommercialSystemPrincipal, OccurredAt: now},
+		{BillingSubscriptionID: "sub_abc123", ToStatus: domain.StatusActive, ActorID: "other-admin", OccurredAt: now},
+	}
+	svc := buildService(func(s *Service) {
+		s.Subs = &stubSubsWithHistory{
+			latestSub: liveSub(),
+			history:   entries,
+		}
+	})
+	out, err := svc.SubscriptionHistory(context.Background(), Caller{UserID: callerUserID}, tenantA, Page{Limit: 10})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(out.Items) != 3 {
+		t.Fatalf("expected 3 items, got %d", len(out.Items))
+	}
+	if out.Items[0].Actor != "you" {
+		t.Errorf("expected 'you', got %q", out.Items[0].Actor)
+	}
+	if out.Items[1].Actor != "system" {
+		t.Errorf("expected 'system', got %q", out.Items[1].Actor)
+	}
+	if out.Items[2].Actor != "an administrator" {
+		t.Errorf("expected 'an administrator', got %q", out.Items[2].Actor)
+	}
+}
+
+// TestSubscriptionHistory_HistoryRepoError: History() returns an error after
+// Latest succeeds → the error is propagated.
+func TestSubscriptionHistory_HistoryRepoError(t *testing.T) {
+	svc := buildService(func(s *Service) {
+		s.Subs = &stubSubsWithHistory{
+			latestSub: liveSub(),
+			histErr:   errors.New("history db error"),
+		}
+	})
+	_, err := svc.SubscriptionHistory(context.Background(), Caller{}, tenantA, Page{})
+	if err == nil {
+		t.Fatal("expected error from History repo, got nil")
+	}
+}
+
+// TestNotificationContact_DBError covers the first error branch in
+// NotificationContact: when accounts.Get returns a non-ErrSubscriptionNotFound
+// error (e.g. a DB error), it is propagated to the caller.
+func TestNotificationContact_DBError(t *testing.T) {
+	dbErr := errors.New("db pool error")
+	svc := buildService(func(s *Service) {
+		s.Accounts = &stubAccounts{acct: &domain.BillingAccount{}, err: dbErr}
+	})
+	_, err := svc.NotificationContact(context.Background(), Caller{}, tenantA)
+	if !errors.Is(err, dbErr) {
+		t.Fatalf("expected db error propagated, got %v", err)
+	}
+}
+
 // B-I2: NotificationContact
 
 func TestNotificationContact(t *testing.T) {

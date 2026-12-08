@@ -135,7 +135,8 @@ func roleConfig(base pgcommon.Config, r Role, pool string) (pgcommon.Config, boo
 	return cfg, false, nil
 }
 
-// MigrationDSN is pgcommon's migration DSN (MIGRATION_DATABASE_URL: direct
-// to Postgres, never PgBouncer, because the migration lock is a
-// session-scoped advisory lock; else the app DSN) (§12, §13.4).
-func MigrationDSN() string { return pgcommon.MigrationDSNFromEnv() }
+// MigrationDSN requires MIGRATION_DATABASE_URL (direct to Postgres, never
+// PgBouncer: the migration lock is a session-scoped advisory lock that
+// PgBouncer silently drops, §12, §13.4). Returns pgcommon.ErrMigrationDSNRequired
+// when the variable is unset.
+func MigrationDSN() (string, error) { return pgcommon.MigrationDSNFromEnvStrict() }

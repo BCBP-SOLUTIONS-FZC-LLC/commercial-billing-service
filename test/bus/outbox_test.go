@@ -57,7 +57,7 @@ func TestBIL_EVT_5_OutboxPublishesGlueFramedToSNS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	codec, err := eventbus.NewGlueCodec(ctx, glueClient(), registry(t, ""))
+	codec, err := eventbus.NewGlueCodecFor(ctx, flociRegion, flociEndpoint, registry(t, ""))
 	if err != nil {
 		t.Fatal(err)
 	}

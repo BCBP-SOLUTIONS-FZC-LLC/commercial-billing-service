@@ -179,16 +179,51 @@ services:
       SNS_TOPIC_TENANT_ARN: arn:aws:sns:ap-south-1:000000000000:iam-tenant-events
       RUN_MIGRATIONS: "true"
       LOG_LEVEL: info
+      # Keycloak — RP-3/RP-4 call Keycloak admin API to provision/revert realms.
+      # EnvSecretFn reads KEYCLOAK_ADMIN_CLIENT_SECRET directly (no OpenBao needed
+      # for local dev). Client 'iam-realm-provisioner' must exist in master realm
+      # with the secret below — created automatically by keycloak-init on first start.
+      KEYCLOAK_BASE_URL: "http://keycloak:8080"
+      KEYCLOAK_ADMIN_REALM: master
+      KEYCLOAK_ADMIN_CLIENT_ID: iam-realm-provisioner
+      KEYCLOAK_ADMIN_CLIENT_SECRET: dev-secret-change-me
+      KEYCLOAK_RATE_LIMIT_RPS: "20"
+      KEYCLOAK_TIMEOUT_MS: "8s"
     depends_on:
       postgres:
         condition: service_healthy
       floci:
+        condition: service_healthy
+      keycloak:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8080/healthz"]
       interval: 10s
       timeout: 5s
       retries: 15
+
+  keycloak:
+    # Keycloak — Realm Provisioner (RP-3/RP-4) calls the admin API to create
+    # and revert tenant realms. Dev-server mode (embedded storage, auto-starts).
+    # Port 8091 matches RP's own docker-compose so configs stay consistent.
+    # Admin credentials: admin / admin.
+    # The client 'iam-realm-provisioner' in master realm must be created before
+    # RP can authenticate — run scripts/init-keycloak.sh after first docker-up.
+    image: quay.io/keycloak/keycloak:26.0
+    command: start-dev
+    platform: linux/amd64
+    container_name: billing-dep-keycloak
+    ports:
+      - "8091:8080"
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8080'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
 
   entitlements:
     # Commercial Entitlements — Billing calls GET /entitlements for token quota

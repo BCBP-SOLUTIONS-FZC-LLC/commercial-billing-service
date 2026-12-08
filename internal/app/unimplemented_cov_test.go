@@ -155,6 +155,11 @@ func TestUnimplementedAllMethodsReturnNotImplemented(t *testing.T) {
 	_, e = u.GetTrialAddonReport(ctx, caller, tenantID)
 	errs = append(errs, e)
 
+	// ── Internal routes (B-I1, B-I2) ────────────────────────────────────────
+
+	_, e = u.NotificationContact(ctx, caller, tenantID)
+	errs = append(errs, e)
+
 	// ── Internal route (B-I1) ────────────────────────────────────────────────
 
 	_, e = u.AuthorizeAndCharge(ctx, caller, AuthorizeChargeRequest{})

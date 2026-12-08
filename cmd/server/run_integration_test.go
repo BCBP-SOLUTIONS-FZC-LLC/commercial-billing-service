@@ -276,7 +276,7 @@ func TestBuildBusVariants(t *testing.T) {
 	t.Setenv("AWS_ENDPOINT_URL", refusing.URL)
 	staging := dev
 	staging.AppEnv = "staging"
-	if _, err := buildBusWith(ctx, staging, db.App, db.System, nil, &recLog{}); err == nil || !strings.Contains(err.Error(), "glue schema") {
+	if _, err := buildBusWith(ctx, staging, db.App, db.System, nil, &recLog{}); err == nil || (!strings.Contains(err.Error(), "glue schema") && !strings.Contains(err.Error(), "glue codec")) {
 		t.Errorf("unregistered schema: %v", err)
 	}
 

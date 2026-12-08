@@ -179,3 +179,86 @@ func (n *noCapProvider) AdapterVersion() string { return "1.0.0+test" }
 func (n *noCapProvider) Capabilities() port.ProviderCapabilities {
 	return port.ProviderCapabilities{}
 }
+
+// TestAuthorizeAndCharge_ProviderNotEnabled verifies that when
+// stubRegistry.ForNewAccount falls through to its ErrProviderNotEnabled
+// default (prov==nil, err==nil), the domain error code is surfaced to the
+// caller.  This is distinct from TestAuthorizeAndCharge_ProviderNotConfigured
+// which injects an arbitrary non-domain error; here the registry itself
+// produces the canonical ErrProviderNotEnabled domain error.
+func TestAuthorizeAndCharge_ProviderNotEnabled(t *testing.T) {
+	// Default stubRegistry with no prov and no explicit err: ForNewAccount
+	// falls through and returns domain.NewError(ErrProviderNotEnabled, …).
+	s := buildService(func(s *Service) {
+		s.Providers = &stubRegistry{}
+	})
+	_, err := s.AuthorizeAndCharge(context.Background(), Caller{}, AuthorizeChargeRequest{
+		TenantID:         tenantA,
+		PlanCode:         "starter",
+		LicensedSeats:    5,
+		PaymentMethodRef: "pm_test",
+	})
+	if err == nil {
+		t.Fatal("expected error when provider not enabled")
+	}
+	var de *domain.DomainError
+	if !errors.As(err, &de) {
+		t.Fatalf("expected DomainError, got %T: %v", err, err)
+	}
+	if de.Code != domain.ErrProviderNotEnabled {
+		t.Fatalf("expected ErrProviderNotEnabled, got %v", de.Code)
+	}
+}
+
+// TestAuthorizeAndCharge_AccountLookupError verifies that an unexpected error
+// from Accounts.Get (i.e. not ErrSubscriptionNotFound) is propagated out of
+// AuthorizeAndCharge without further processing.
+func TestAuthorizeAndCharge_AccountLookupError(t *testing.T) {
+	dbErr := errors.New("db lookup error")
+	// stubAccounts.Get returns (account, err) when acct != nil, so the caller
+	// sees a non-nil error that is not ErrSubscriptionNotFound and must
+	// surface it.
+	s := buildService(func(s *Service) {
+		s.Providers = &stubRegistry{prov: &capableProvider{}}
+		s.Accounts = &stubAccounts{acct: &domain.BillingAccount{TenantID: tenantA}, err: dbErr}
+	})
+	_, err := s.AuthorizeAndCharge(context.Background(), Caller{}, AuthorizeChargeRequest{
+		TenantID:         tenantA,
+		PlanCode:         "starter",
+		LicensedSeats:    5,
+		PaymentMethodRef: "pm_test",
+	})
+	if err == nil {
+		t.Fatal("expected error when Accounts.Get fails")
+	}
+	if !errors.Is(err, dbErr) {
+		t.Fatalf("err = %v, want wrapped dbErr", err)
+	}
+}
+
+// TestAuthorizeAndCharge_SubsLiveError verifies that an error returned by
+// Subs.Live during the initial tenant-state read is propagated out of
+// AuthorizeAndCharge.  This covers the branch at the top of the
+// RunInTenantTx closure where Live may fail before any subscription check.
+func TestAuthorizeAndCharge_SubsLiveError(t *testing.T) {
+	liveErr := errors.New("subs live db error")
+	// stubAccounts default (acct==nil) returns ErrSubscriptionNotFound so the
+	// code treats the account as absent and proceeds to Subs.Live.
+	// stubSubs with sub==nil and err set returns (zero, false, liveErr).
+	s := buildService(func(s *Service) {
+		s.Providers = &stubRegistry{prov: &capableProvider{}}
+		s.Subs = &stubSubs{err: liveErr}
+	})
+	_, err := s.AuthorizeAndCharge(context.Background(), Caller{}, AuthorizeChargeRequest{
+		TenantID:         tenantA,
+		PlanCode:         "starter",
+		LicensedSeats:    5,
+		PaymentMethodRef: "pm_test",
+	})
+	if err == nil {
+		t.Fatal("expected error when Subs.Live fails")
+	}
+	if !errors.Is(err, liveErr) {
+		t.Fatalf("err = %v, want wrapped liveErr", err)
+	}
+}
