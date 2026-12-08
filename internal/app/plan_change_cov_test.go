@@ -460,6 +460,28 @@ func TestCancelPlanChange_ProviderReleaseError(t *testing.T) {
 	}
 }
 
+// TestCancelPlanChange_SubsGetError covers line 522: when Subs.Get fails after
+// Changes.Open returns a scheduled plan change, the error is propagated.
+func TestCancelPlanChange_SubsGetError(t *testing.T) {
+	subsErr := errors.New("subs get error")
+	s := buildService(func(s *Service) {
+		s.Changes = &stubChanges{
+			change: domain.PlanChangeRequest{
+				ChangeID:              "chg_1",
+				TenantID:              tenantA,
+				BillingSubscriptionID: "sub_1",
+				Status:                domain.ChangeScheduled,
+			},
+			found: true,
+		}
+		s.Subs = &stubSubs{sub: &domain.Subscription{BillingSubscriptionID: "sub_1"}, err: subsErr}
+	})
+	err := s.CancelPlanChange(context.Background(), Caller{TenantID: tenantA}, tenantA)
+	if !errors.Is(err, subsErr) {
+		t.Fatalf("expected subs error, got %v", err)
+	}
+}
+
 // TestReloadUpgrade_NotFound covers the !found branch of reloadUpgrade: when
 // the plan change request no longer exists, ErrInternal is returned.
 func TestReloadUpgrade_NotFound(t *testing.T) {

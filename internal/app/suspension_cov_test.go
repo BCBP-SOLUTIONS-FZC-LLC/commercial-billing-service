@@ -91,6 +91,63 @@ func TestDisposeHeldInvoice_NotHeld(t *testing.T) {
 	}
 }
 
+// TestCloseOffboarded_CloseOpenAddonsError covers line 153: when closeOpenAddons
+// fails, closeOffboarded propagates the error.
+// closeOffboarded calls Subs.Get first (line 141) which must succeed; then
+// closeOpenAddons calls Accounts.Get which fails here.
+func TestCloseOffboarded_CloseOpenAddonsError(t *testing.T) {
+	acctErr := errors.New("accounts get error in closeOpenAddons")
+	endedSub := &domain.Subscription{BillingSubscriptionID: "sub_1", Status: domain.StatusEnded}
+	s := buildService(func(s *Service) {
+		// Step 1 (line 141): Subs.Get must succeed; use StatusEnded to skip closeSeatPurchaseInvoice
+		s.Subs = &stubSubs{sub: endedSub}
+		// closeOpenAddons → Accounts.Get returns error
+		s.Accounts = &stubAccounts{acct: &domain.BillingAccount{}, err: acctErr}
+	})
+	err := s.closeOffboarded(context.Background(), tenantA, "sub_1")
+	if !errors.Is(err, acctErr) {
+		t.Fatalf("expected account error, got %v", err)
+	}
+}
+
+// countingSubsGet fails Subs.Get after the Nth call, allowing step 1 (line 141)
+// to succeed while making the locked block's Subs.Get (line 157) fail.
+type countingSubsGet struct {
+	stubSubs
+	getCount  int
+	failAfter int
+	getErr    error
+}
+
+func (c *countingSubsGet) Get(ctx context.Context, id string) (domain.Subscription, error) {
+	c.getCount++
+	if c.getCount > c.failAfter {
+		return domain.Subscription{}, c.getErr
+	}
+	return c.stubSubs.Get(ctx, id)
+}
+
+// TestCloseOffboarded_SubsGetError covers line 158: when the second Subs.Get
+// (inside the locked block at line 157) fails, closeOffboarded propagates it.
+func TestCloseOffboarded_SubsGetError(t *testing.T) {
+	subsErr := errors.New("subs get error in locked block")
+	endedSub := &domain.Subscription{BillingSubscriptionID: "sub_1", Status: domain.StatusEnded}
+	s := buildService(func(s *Service) {
+		// failAfter=1: first Subs.Get (line 141) succeeds, second (line 157) fails
+		s.Subs = &countingSubsGet{
+			stubSubs:  stubSubs{sub: endedSub},
+			failAfter: 1,
+			getErr:    subsErr,
+		}
+		// Accounts.Get must succeed for closeOpenAddons
+		s.Accounts = &stubAccounts{acct: &domain.BillingAccount{}}
+	})
+	err := s.closeOffboarded(context.Background(), tenantA, "sub_1")
+	if !errors.Is(err, subsErr) {
+		t.Fatalf("expected subs error, got %v", err)
+	}
+}
+
 // TestRunLifecycleFollowUps_PauseAction verifies that a "pause" follow-up is
 // processed: setPause is called (which may fail), but the error is logged and
 // the loop continues — RunLifecycleFollowUps still returns (1, nil).
