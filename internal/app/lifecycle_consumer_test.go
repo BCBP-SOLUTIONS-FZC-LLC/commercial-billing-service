@@ -300,6 +300,134 @@ func (f *fakeAccountsNotFound) AccountForUpdate(_ context.Context, _ string) (do
 	return domain.BillingAccount{}, false, nil
 }
 
+// TestHandle_ConversionsError covers line 97: TenantConverted event with
+// Conversions returning an error propagates the error from Handle.
+func TestHandle_ConversionsError(t *testing.T) {
+	convErr := errors.New("conversion confirm error")
+	c, _, _, _ := newLifecycle(&domain.BillingAccount{TenantID: tenantA, IAMLifecycle: domain.LifecycleActive}, nil)
+	c.Conversions = &failConversions{err: convErr}
+	err := c.Handle(context.Background(), ev("conv-err-1", EventTenantConverted, now.Add(-time.Minute)))
+	if !errors.Is(err, convErr) {
+		t.Fatalf("expected conversion error, got %v", err)
+	}
+}
+
+type failConversions struct{ err error }
+
+func (f *failConversions) ConfirmConversion(_ context.Context, _ TenantLifecycleEvent) (bool, error) {
+	return false, f.err
+}
+
+// TestHandle_SubsLiveError covers line 118: TenantSuspended event where the
+// account is a trial tenant and Subs.Live returns a DB error.
+func TestHandle_SubsLiveError(t *testing.T) {
+	subsErr := errors.New("subs live error")
+	trialAcct := &domain.BillingAccount{TenantID: tenantA, IAMLifecycle: domain.LifecycleTrial}
+	c, _, _, _ := newLifecycle(trialAcct, nil)
+	c.Subs = &failLiveSubs{err: subsErr}
+	sus := ev("subs-live-err-1", EventTenantSuspended, now.Add(-time.Minute))
+	err := c.Handle(context.Background(), sus)
+	if !errors.Is(err, subsErr) {
+		t.Fatalf("expected subs live error, got %v", err)
+	}
+}
+
+type failLiveSubs struct {
+	port.SubscriptionRepo
+	err error
+}
+
+func (f *failLiveSubs) Live(_ context.Context, _ string) (domain.Subscription, bool, error) {
+	return domain.Subscription{}, false, f.err
+}
+
+// TestHandle_ApplyLifecycleError covers line 126: when Accounts.ApplyLifecycle
+// fails, the error is propagated from Handle.
+func TestHandle_ApplyLifecycleError(t *testing.T) {
+	applyErr := errors.New("apply lifecycle error")
+	activeAcct := &domain.BillingAccount{TenantID: tenantA, IAMLifecycle: domain.LifecycleActive}
+	c, _, _, _ := newLifecycle(activeAcct, nil)
+	c.Accounts = &fakeAccountsApplyLifecycleErr{acct: activeAcct, applyErr: applyErr}
+	err := c.Handle(context.Background(), ev("apply-err-1", EventTenantSuspended, now.Add(-time.Minute)))
+	if !errors.Is(err, applyErr) {
+		t.Fatalf("expected apply error, got %v", err)
+	}
+}
+
+type fakeAccountsApplyLifecycleErr struct {
+	acct     *domain.BillingAccount
+	applyErr error
+}
+
+func (f *fakeAccountsApplyLifecycleErr) AccountForUpdate(_ context.Context, _ string) (domain.BillingAccount, bool, error) {
+	if f.acct != nil {
+		return *f.acct, true, nil
+	}
+	return domain.BillingAccount{}, false, nil
+}
+
+func (f *fakeAccountsApplyLifecycleErr) ApplyLifecycle(_ context.Context, _ string, _ domain.LifecycleChange) error {
+	return f.applyErr
+}
+
+// TestChange_OffboardedZeroAt covers line 145: when OffboardedAt is zero in a
+// TenantOffboarded event, the event time is used instead.
+func TestChange_OffboardedZeroAt(t *testing.T) {
+	ev := TenantLifecycleEvent{
+		EventID:      "off-1",
+		Type:         EventTenantOffboarded,
+		TenantID:     tenantA,
+		Time:         now,
+		OffboardedAt: time.Time{}, // zero → should use ev.Time
+	}
+	c := change(ev)
+	if c.ClosedAt == nil || !c.ClosedAt.Equal(now) {
+		t.Errorf("OffboardedAt zero: expected ClosedAt=%v, got %v", now, c.ClosedAt)
+	}
+	if c.To != domain.LifecycleOffboarded {
+		t.Errorf("expected LifecycleOffboarded, got %v", c.To)
+	}
+}
+
+// TestCheckLapse_LiveError covers line 162: when Subs.Live returns an error
+// inside checkLapse, the error is propagated.
+func TestCheckLapse_LiveError(t *testing.T) {
+	liveErr := errors.New("subs live error in checkLapse")
+	c := &LifecycleConsumer{Subs: &failLiveSubs{err: liveErr}}
+	if err := c.checkLapse(context.Background(), ev("cl-err-1", EventTenantSuspended, now)); !errors.Is(err, liveErr) {
+		t.Fatalf("expected live error, got %v", err)
+	}
+}
+
+// TestUsageConsumer_OlderPeriodLogged covers line 208: when Upsert returns
+// applied=false (the stored period is newer), a log line is emitted.
+func TestUsageConsumer_OlderPeriodLogged(t *testing.T) {
+	log := &capturingLog{}
+	c := &UsageConsumer{
+		Inbox: &fakeInbox{seen: map[string]bool{}},
+		Usage: &notAppliedUsage{},
+		Log:   log,
+	}
+	ev := UsagePeriodClosedEvent{
+		EventID: "u1",
+		Time:    now,
+		Record:  domain.UsagePeriodRecord{TenantID: tenantA},
+	}
+	if err := c.Handle(context.Background(), ev); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(log.msgs) == 0 {
+		t.Error("expected older-period log message, got none")
+	}
+}
+
+// notAppliedUsage returns applied=false to simulate an older-period upsert.
+type notAppliedUsage struct{ port.UsageRecordRepo }
+
+func (n *notAppliedUsage) Upsert(_ context.Context, _ domain.UsagePeriodRecord) (bool, error) {
+	return false, nil // not applied: stored period is newer
+}
+
 // TestCheckLapse_NilSubs covers the early-return branch of checkLapse when
 // the consumer has no Subs repo (no subscription to check).
 func TestCheckLapse_NilSubs(t *testing.T) {
