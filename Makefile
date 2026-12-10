@@ -421,12 +421,14 @@ docker-build:
 	  --build-arg BUILD_VERSION=$(BUILD_VERSION) \
 	  -t $(IMAGE) .
 
-# trivy: the planned CI image gate, locally — fail on CRITICAL/HIGH/UNKNOWN
-# CVEs that have a fix (a .trivyignore, if added, applies automatically).
+# trivy: mirrors ci.yml exactly — CRITICAL/HIGH/UNKNOWN, fixed only, .trivyignore applied.
+# --skip-version-check suppresses the version-check network call that fails without
+# internet access and causes a spurious exit-code 1.
 .PHONY: trivy
 trivy: docker-build
 	@command -v trivy >/dev/null || { echo "trivy not found (brew install trivy)"; exit 1; }
-	trivy image --severity CRITICAL,HIGH,UNKNOWN --ignore-unfixed --exit-code 1 $(IMAGE)
+	trivy image --severity CRITICAL,HIGH,UNKNOWN --ignore-unfixed --exit-code 1 \
+	  --ignorefile .trivyignore --skip-version-check $(IMAGE)
 
 # pin-base-images: rewrite the Dockerfile FROM lines to the current SHA digests
 # of the builder and runtime images (review and commit the result).

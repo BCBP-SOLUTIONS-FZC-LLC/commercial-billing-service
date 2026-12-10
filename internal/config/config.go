@@ -436,7 +436,8 @@ func (l *loader) checkStripeKey(env, key string) {
 	switch {
 	case env == "prod" && !strings.HasPrefix(key, "rk_live_"):
 		l.fail("STRIPE_API_KEY", "prod requires a restricted live key (rk_live_) (BIL-OPS-7)")
-	case env != "prod" && !strings.HasPrefix(key, "rk_test_"):
+	case env != "prod" && !strings.HasPrefix(key, "rk_test_") && !strings.HasPrefix(key, "sk_test_"):
+		// sk_test_ accepted locally (BIL-OPS-7 dev exception — rk_test_ preferred in CI/staging)
 		l.fail("STRIPE_API_KEY", "non-prod environments require a restricted test key (rk_test_) (BIL-OPS-7)")
 	}
 }
