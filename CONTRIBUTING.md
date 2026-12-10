@@ -10,7 +10,7 @@ Billing moves money: the rules below exist to stop double charges, lost events, 
 
 ## Prerequisites
 
-- **Go 1.27.4+**, matching `go.mod`.
+- **Go 1.27.5+**, matching `go.mod`.
 - **Docker**, for the integration suites (testcontainers Postgres 19, floci for SNS/SQS/Glue, stripe-mock) and for schema-gov.
 - **golangci-lint** comes in as a Go tool (`go tool golangci-lint`, pinned in `go.mod`). There's nothing to install.
 - **Private modules:** set `GOPRIVATE=github.com/BCBP-SOLUTIONS-FZC-LLC/*` and `GONOSUMDB` for the same prefix (the Makefile exports both). You also need an SSH key registered with the BCBP org, so `go mod download` can fetch `platform-gincommon`, `platform-pgcommon`, `platform-events` and `platform-audit`.

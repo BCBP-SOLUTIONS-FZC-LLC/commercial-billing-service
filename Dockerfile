@@ -1,7 +1,7 @@
 # commercial-billing: server, jobs and migrate binaries in one distroless,
 # non-root image (LLD §13). Base images are pinned to digests (make
 # pin-base-images in the IAM repos refreshes them).
-FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
+FROM golang:1.27.5-alpine@sha256:8880bf9b77fb0f31eaf36b526f5a11eeaa808318e3d54468af6ec8771f2229fb AS builder
 WORKDIR /build
 
 ENV GOPRIVATE="github.com/BCBP-SOLUTIONS-FZC-LLC/*"

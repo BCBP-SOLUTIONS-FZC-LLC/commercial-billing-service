@@ -6,6 +6,10 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Security (2026-12-10 — Go 1.27.4 → 1.27.5; CVE-2026-97053 in net/http)
+
+- **Go 1.27.5** (`go.mod`, Dockerfile builder `golang:1.27.5-alpine`). Go 1.27.5 fixes CVE-2026-97053 (net/http). No API, contract, schema or behaviour change. `Dockerfile` builder digest updated; all documentation references to `1.27.4` updated.
+
 ### Fixed — Notification namespace is `notification`, not `tender-app` (LLD rev 0.87)
 
 - Notification's first hand-off named `tender-app`; it runs in its own `notification` namespace (their HLD v0.8, C-COM-5). As built, B-I2 would have refused every Notification call. `NOTIFICATION_CALLER_PRINCIPAL` and `istio.notificationPrincipal` are now `cluster.local/ns/notification/sa/notification-router`, and `networkPolicy.notificationNamespace` is `notification`. The pod label, the Router-only admission and the route are unchanged. The earlier changelog entries that name `tender-app` were corrected in place.

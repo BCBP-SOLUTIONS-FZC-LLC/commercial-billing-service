@@ -4,7 +4,7 @@ This file provides guidance to Claude Code when working with **commercial-billin
 
 ## What This Repo Is
 
-`commercial-billing` owns subscriptions, renewals, seat licensing, token add-ons, payment-provider integration (Stripe, `manual`), invoices, refunds and adjustments, and the billing lifecycle events (Go module `github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.27.4).
+`commercial-billing` owns subscriptions, renewals, seat licensing, token add-ons, payment-provider integration (Stripe, `manual`), invoices, refunds and adjustments, and the billing lifecycle events (Go module `github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.27.5).
 
 **Libraries (go.mod):** platform-gincommon v2.8.0, platform-pgcommon v2.1.0, platform-events v2.4.0, platform-audit v0.1.2, gin v1.12.0, OpenTelemetry v1.47.0, stripe-go v87.2.0 (Stripe API `2026-11-18.endive`; Stripe adapter version 1.1.0, not yet certified). Binaries: `cmd/server` (`commercial-billing`), `cmd/jobs` (eleven CronJobs), `cmd/migrate`, `cmd/certify` (not in the image). Helm chart 0.7.0 (Kubernetes ≥ 1.30, Istio ≥ 1.24 native sidecars, Helm ≥ 3.19).
 
