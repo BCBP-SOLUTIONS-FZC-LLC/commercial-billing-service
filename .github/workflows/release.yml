@@ -350,6 +350,7 @@ jobs:
           exit-code: '1'
           trivyignores: .trivyignore
           cache-dir: /tmp/trivy-cache
+          skip-version-check: 'true'
 
       - name: Upload Trivy results to the Security tab
         uses: github/codeql-action/upload-sarif@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
@@ -366,6 +367,7 @@ jobs:
           output: sbom.cyclonedx.json
           exit-code: '0'
           cache-dir: /tmp/trivy-cache
+          skip-version-check: 'true'
 
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
