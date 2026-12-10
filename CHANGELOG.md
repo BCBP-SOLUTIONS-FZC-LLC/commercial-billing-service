@@ -6,6 +6,13 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Docs (2026-12-10 — HLD v0.70–v0.73 impact check; config dev-key exception; open items AZ-2 and BL-OQ-31 c closed, LLD rev 0.88)
+
+- **Base HLD bumped v0.69 → v0.73.** HLD v0.70–v0.73 checked for Billing impact: v0.70 (Entitlements PR confirmations), v0.71 (trial add-on forfeiture and B-O18 "raise or lower" wording, already applied in rev 0.76), v0.72 (Envoy rate-limit explicit, no Billing change), v0.73 (ENT-D13 Gateway ceiling owned by Entitlements, no Billing change). No code change.
+- **`config.go` dev key exception (BIL-OPS-7).** `sk_test_` Stripe keys now accepted locally alongside `rk_test_`; `rk_test_` remains required in CI and staging. README and `.claude/development-guide.md` updated.
+- **AZ-2 closed.** B-O19 (`GET /api/v1/operator/billing/reports/trial-addons`) added to the OP-G4 Billing route table in `iam-authz-enrichment` unit and e2e tests. No AuthZ code change needed (the whole `/api/v1/operator/` prefix is admitted).
+- **BL-OQ-31 (c) closed.** `billing.trial_addon_cap.changed` confirmed in Audit Log `taxonomy.go` and `taxonomy.json` since `v0.4.0`; current release `v0.7.0`. IAM team deploys `v0.7.0` per environment; SRE then sets `FEATURE_TRIAL_CAP_OVERRIDE=true` in Billing Helm values. No Billing code change.
+
 ### Fixed — Notification namespace is `notification`, not `tender-app` (LLD rev 0.87)
 
 - Notification's first hand-off named `tender-app`; it runs in its own `notification` namespace (their HLD v0.8, C-COM-5). As built, B-I2 would have refused every Notification call. `NOTIFICATION_CALLER_PRINCIPAL` and `istio.notificationPrincipal` are now `cluster.local/ns/notification/sa/notification-router`, and `networkPolicy.notificationNamespace` is `notification`. The pod label, the Router-only admission and the route are unchanged. The earlier changelog entries that name `tender-app` were corrected in place.

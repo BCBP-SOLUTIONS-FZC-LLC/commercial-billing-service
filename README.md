@@ -14,8 +14,8 @@ It never holds card data (PCI SAQ A), and it is on no per-request hot path.
 **Module:** Go 1.27.4 · private module · three binaries from one image (`cmd/server`, `cmd/jobs`, `cmd/migrate`), plus the `cmd/certify` tool · Helm chart 0.7.0 · Stripe adapter 1.1.0
 
 **Design:**
-- Refines the Commercial Domain HLD **v0.69**.
-- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.86 (revision history at the top). It is the source of truth for everything here.
+- Refines the Commercial Domain HLD **v0.73**.
+- The LLD is [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md), rev 0.88 (revision history at the top). It is the source of truth for everything here.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) has the diagrams and runtime flows.
 
 **State:**
@@ -1001,7 +1001,8 @@ SQS_TENANT_BILLING_QUEUE_URL=…
 # SQS_USAGE_BILLING_QUEUE_URL=… only with USAGE_BILLING_CONSUMER_ENABLED=true (default false, BL-OQ-24)
 
 # Provider
-STRIPE_API_KEY=rk_test_… STRIPE_WEBHOOK_SECRETS=whsec_…
+STRIPE_API_KEY=rk_test_… # or sk_test_… locally (BIL-OPS-7 dev exception; rk_test_ required in CI/staging)
+STRIPE_WEBHOOK_SECRETS=whsec_…
 
 # Callees
 CORE_BASE_URL=… RP_BASE_URL=… ENTITLEMENTS_BASE_URL=… TENANT_APP_BASE_URL=…
