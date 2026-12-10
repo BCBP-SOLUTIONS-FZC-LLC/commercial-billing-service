@@ -11,7 +11,7 @@ It never holds card data (PCI SAQ A), and it is on no per-request hot path.
 
 **Repository:** `github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`
 
-**Module:** Go 1.27.4 · private module · three binaries from one image (`cmd/server`, `cmd/jobs`, `cmd/migrate`), plus the `cmd/certify` tool · Helm chart 0.7.0 · Stripe adapter 1.1.0
+**Module:** Go 1.27.5 · private module · three binaries from one image (`cmd/server`, `cmd/jobs`, `cmd/migrate`), plus the `cmd/certify` tool · Helm chart 0.7.0 · Stripe adapter 1.1.0
 
 **Design:**
 - Refines the Commercial Domain HLD **v0.73**.
@@ -480,7 +480,7 @@ The `TenantQuotaAddOnChanged` contract is tested in CI against Entitlements' con
 
 ### Prerequisites
 
-- Go 1.27.4, Docker, `make`.
+- Go 1.27.5, Docker, `make`.
 - `GOPRIVATE=github.com/BCBP-SOLUTIONS-FZC-LLC/*` and `GONOSUMDB` (the Makefile exports both), plus an SSH key registered with the BCBP org for the private platform modules.
 - For `make helm-check`: `helm` v3.19+, `promtool` and `kubeconform` (installed if missing).
 
@@ -883,7 +883,7 @@ Each alert links to a runbook in [`docs/runbooks/`](docs/runbooks/).
 | `jobs` | `/jobs` | One-shot CronJob binary, `--job=<name>` for the eleven §13.2 jobs; pushes its run's metrics to `PUSHGATEWAY_URL` |
 | `migrate` | `/migrate` | One-shot schema migration (platform-events outbox and inbox, platform-audit outbox, then 000001_initial_schema); exit 0 or 1 |
 
-The image is a two-stage `Dockerfile`: a `golang:1.27.4-alpine` builder, then `gcr.io/distroless/static-debian13:nonroot` with no shell, running as a non-root user. `cmd/certify` is built by `make build` but is not shipped in the image.
+The image is a two-stage `Dockerfile`: a `golang:1.27.5-alpine` builder, then `gcr.io/distroless/static-debian13:nonroot` with no shell, running as a non-root user. `cmd/certify` is built by `make build` but is not shipped in the image.
 
 ### Helm chart
 

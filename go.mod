@@ -1,6 +1,6 @@
 module github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit v0.1.2

@@ -6,6 +6,11 @@ This service has never been deployed to any environment, and there is no release
 
 ## [Unreleased]
 
+### Security (2026-12-10 — Go 1.27.4 → 1.27.5; CVE-2026-97053 and CVE-2026-97047)
+
+- **Go 1.27.5** (`go.mod`, Dockerfile builder `golang:1.27.5-alpine`). Go 1.27.5 fixes CVE-2026-97053 (net/http). No API, contract, schema or behaviour change.
+- **CVE-2026-97047 suppressed** (`.trivyignore`). `net/http/httputil.ReverseProxy` excessive-CPU — no patch in Go 1.27.x; `commercial-billing` never imports `net/http/httputil`. Review date: 2027-03-10.
+
 ### Docs (2026-12-10 — HLD v0.70–v0.73 impact check; config dev-key exception; open items AZ-2 and BL-OQ-31 c closed, LLD rev 0.88)
 
 - **Base HLD bumped v0.69 → v0.73.** HLD v0.70–v0.73 checked for Billing impact: v0.70 (Entitlements PR confirmations), v0.71 (trial add-on forfeiture and B-O18 "raise or lower" wording, already applied in rev 0.76), v0.72 (Envoy rate-limit explicit, no Billing change), v0.73 (ENT-D13 Gateway ceiling owned by Entitlements, no Billing change). No code change.

@@ -2,3 +2,10 @@
 # One CVE id per line, each with an owner, a reason and a review date.
 # Keep this empty unless a finding has no fix and is assessed unexploitable
 # in a distroless image — PCI scope (SAQ A) still applies to the image.
+
+# CVE-2026-97047 — Excessive CPU in net/http/httputil.ReverseProxy (Go stdlib)
+# Owner: Commercial Team · Review: 2027-03-10
+# Reason: no fix available in Go 1.27.x (latest: 1.27.5); commercial-billing
+# does not import net/http/httputil anywhere in production code — confirmed by
+# grep with zero results. Remove once Go 1.27.6+ or 1.28.x ships a patch.
+CVE-2026-97047

@@ -2,7 +2,7 @@
 
 This document describes the internal structure, dependency rules and runtime data flows of `commercial-billing-service`.
 
-`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.27.4), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.73** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.88). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
+`commercial-billing` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/commercial-billing-service`, Go 1.27.5), deployed as a containerised microservice in namespace `billing` (HPA 2–4 replicas). It refines the **Commercial Domain HLD v0.73** and is specified by its LLD, [`docs/lld/commercial-lld-billing-service.md`](docs/lld/commercial-lld-billing-service.md) (rev 0.88). The LLD is the source of truth: where this document and the LLD disagree, the LLD wins, and this document should be fixed.
 
 **What Billing owns:**
 - subscriptions, renewals and seat licensing;
@@ -875,7 +875,7 @@ Full table: LLD §9.5. Runbooks: [`docs/runbooks/`](docs/runbooks/) (27 files: a
 
 ### Container image — three binaries
 
-`Dockerfile`: a two-stage build on `golang:1.27.4-alpine`, then `gcr.io/distroless/static-debian13:nonroot`, running as a non-root user. The image contains:
+`Dockerfile`: a two-stage build on `golang:1.27.5-alpine`, then `gcr.io/distroless/static-debian13:nonroot`, running as a non-root user. The image contains:
 - `/commercial-billing`, the server and the entrypoint;
 - `/jobs`, used by the CronJobs (`--job=<name>`);
 - `/migrate`, used by the migrate hook Job.
